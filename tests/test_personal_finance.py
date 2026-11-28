@@ -949,6 +949,60 @@ class TestYearOverYear:
         assert pd.isna(table.loc["Travel", "pct"])
 
 
+class TestMonthlyYearOverYear:
+    BUDGETS = pd.DataFrame(
+        {
+            "group": ["Food and drink", "Food and drink"],
+            "category": ["Dining", "Groceries"],
+            "monthly_budget": [100.0, 200.0],
+        }
+    )
+
+    @staticmethod
+    def _log(rows):
+        return pd.DataFrame(
+            {
+                "date": pd.to_datetime([r[0] for r in rows]),
+                "category": [r[1] for r in rows],
+                "my_share": [r[2] for r in rows],
+            }
+        )
+
+    def test_this_year_against_the_same_months_last_year(self):
+        this_year = self._log(
+            [("2026-01-05", "Dining", 50), ("2026-03-02", "Dining", 70)]
+        )
+        last_year = self._log(
+            [("2025-01-09", "Dining", 20), ("2025-02-11", "Dining", 30)]
+        )
+
+        table = pf.monthly_year_over_year(
+            this_year, last_year, self.BUDGETS, MONTHS, category="Dining"
+        )
+
+        assert list(table.index) == list(MONTHS)
+        assert list(table["this_year"]) == [50, 0, 70]
+        assert list(table["last_year"]) == [20, 30, 0]
+
+    def test_all_spending_and_a_group_include_unbudgeted_categories_correctly(self):
+        this_year = self._log([("2026-01-05", "Dining", 50), ("2026-01-06", "Pets", 5)])
+        last_year = self._log(
+            [("2025-01-09", "Groceries", 20), ("2025-01-10", "Pets", 1)]
+        )
+
+        everything = pf.monthly_year_over_year(
+            this_year, last_year, self.BUDGETS, MONTHS
+        )
+        food = pf.monthly_year_over_year(
+            this_year, last_year, self.BUDGETS, MONTHS, group="Food and drink"
+        )
+
+        assert list(everything["this_year"]) == [55, 0, 0]
+        assert list(everything["last_year"]) == [21, 0, 0]
+        assert list(food["this_year"]) == [50, 0, 0]
+        assert list(food["last_year"]) == [20, 0, 0]
+
+
 class TestLiquidity:
     def test_ladder_and_runway_from_latest_month(self):
         net_worth = pf.parse_net_worth(DEBT_NET_WORTH, MONTHS)
