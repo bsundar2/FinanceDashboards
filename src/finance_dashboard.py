@@ -20,6 +20,7 @@ def __():
         kpi_row,
         kpi_tile,
         legend,
+        lines_svg,
         money,
         stacked_bars_svg,
         stat_tile,
@@ -37,6 +38,7 @@ def __():
         kpi_row,
         kpi_tile,
         legend,
+        lines_svg,
         mo,
         money,
         nav_html,
@@ -448,9 +450,90 @@ def __(
       {legend([html.escape(c) for c in _df.columns] + [f"{html.escape(_group)} total"], _colors + ["#e8edf5"])}
       <div class="t-chart">{_chart}</div>
       {fold(f"{len(_rows)} sub-categories", f"{money(_total)} {_oo} one-offs", table(["Sub-category", f"Spent ({_oo} one-offs)", "Per month", "Spent (all)", "Budget to date", "Over / under"], _rows))}
-      <div class="t-note">Sub-categories are the Expense Log's categories, grouped as on the Monthly Expenses tab;
-      beyond eight the smallest are summed into Other. The chart {"counts" if include_one_offs.value else "leaves out"} one-offs, like the one above; the
-      last three columns count them, as the budget tables below do.</div>
+    </div>""")
+    return
+
+
+@app.cell
+def __(budgets, everyday, mo, pf, previous_expenses):
+    # ── Pick what to compare with last year ─────────────────────────────────
+    ALL_SPENDING = "All spending"
+    _have_last_year = previous_expenses is not None and len(previous_expenses)
+    _categories = (
+        sorted(set(everyday["category"]) | set(previous_expenses["category"]))
+        if _have_last_year
+        else []
+    )
+    _groups = list(dict.fromkeys(budgets["group"])) + [pf.OTHER_GROUP]
+    trend_scope = mo.ui.dropdown(
+        options={
+            ALL_SPENDING: "",
+            **{f"{g} (group)": f"g:{g}" for g in _groups},
+            **{c: f"c:{c}" for c in _categories},
+        },
+        value=ALL_SPENDING,
+    )
+    return ALL_SPENDING, trend_scope
+
+
+@app.cell
+def __(
+    ALL_SPENDING,
+    PALETTE,
+    budgets,
+    everyday,
+    fold,
+    html,
+    legend,
+    lines_svg,
+    mo,
+    money,
+    month_labels,
+    months,
+    pf,
+    previous_expenses,
+    table,
+    trend_scope,
+):
+    # ── Year over year, month by month ──────────────────────────────────────
+    mo.stop(previous_expenses is None or not len(previous_expenses))
+    _kind, _, _name = trend_scope.value.partition(":")
+    _yoy = pf.monthly_year_over_year(
+        everyday,
+        previous_expenses,
+        budgets,
+        months,
+        group=_name if _kind == "g" else None,
+        category=_name if _kind == "c" else None,
+    )
+    _label = _name or ALL_SPENDING
+    _colors = [PALETTE[0], "#8a93a6"]
+    _chart = lines_svg(
+        month_labels,
+        {"This year": list(_yoy["this_year"]), "Last year": list(_yoy["last_year"])},
+        _colors,
+        dashed=("Last year",),
+    )
+    _rows = [
+        [
+            (m, "tk"),
+            (money(r.this_year), ""),
+            (money(r.last_year), ""),
+            (
+                money(r.this_year - r.last_year, signed=True),
+                "neg" if r.this_year > r.last_year else "pos",
+            ),
+        ]
+        for m, r in zip(month_labels, _yoy.itertuples())
+    ]
+    _this, _last = _yoy["this_year"].sum(), _yoy["last_year"].sum()
+    mo.Html(f"""
+    <div class="terminal">
+      <div class="t-section">Year over year · {html.escape(_label)} · {money(_this)} against {money(_last)}</div>
+      <div class="t-controls">{trend_scope}</div>
+      {legend(["This year", "Last year"], _colors)}
+      <div class="t-chart">{_chart}</div>
+      {fold(f"{len(_rows)} months", f"{money(_this - _last, signed=True)} against last year", table(["Month", "This year", "Last year", "Change"], _rows), "neg" if _this > _last else "pos")}
     </div>""")
     return
 
@@ -650,10 +733,6 @@ def __(
       {legend([html.escape(b) for b in _names] + ["Take-home savings"], _colors + ["#e8edf5"])}
       <div class="t-chart">{_chart}</div>
       {fold(f"{len(savings)} months · {len(_names)} buckets", f"{money(_total)} take-home savings", table(["Month", *[html.escape(b) for b in _names], "Total", "Year to date"], _rows), "pos" if _total >= 0 else "neg")}
-      <div class="t-note">Take-home savings is the Monthly Savings Contributions rows at the bottom of the Net Worth tab, one bucket
-      per row, the same figure as the Budget tab's Take-Home Savings, so without the 401(k). Beyond eight buckets the smallest are summed into
-      Other, and a bar below zero is money taken out. It's what you logged as put away, not take-home minus spending,
-      so a big purchase paid from savings, like a down payment, doesn't lower it.</div>
     </div>""")
     return
 

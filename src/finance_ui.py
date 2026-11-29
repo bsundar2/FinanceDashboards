@@ -284,6 +284,52 @@ def stacked_bars_svg(labels, series, colors, line=None, line_color="#e8edf5"):
     return f'<svg viewBox="0 0 {W} {H}" width="100%" style="height:auto;display:block;">{"".join(parts)}</svg>'
 
 
+def lines_svg(labels, series, colors, dashed=()):
+    """One line per series ({name: [value per label]}) on a shared scale
+    that always includes zero, with a dot and a hover title per point. Names
+    in `dashed` are drawn dashed (a comparison line)."""
+    W, H = 1200, 340
+    ML, MR, MT, MB = 80, 20, 20, 40
+    PW, PH = W - ML - MR, H - MT - MB
+    n = max(len(labels), 1)
+    slot = PW / n
+    values = [v for s in series.values() for v in s]
+    hi = max(values + [0])
+    lo = min(values + [0])
+    if hi == lo:
+        hi = lo + 1
+
+    def y(v):
+        return MT + (hi - v) / (hi - lo) * PH
+
+    font = 'font-size="11" font-family="IBM Plex Mono, monospace"'
+    parts = [
+        f'<line x1="{ML}" y1="{y(0):.1f}" x2="{W - MR}" y2="{y(0):.1f}" stroke="#3a4152" stroke-width="1"/>',
+        f'<text x="{ML - 8}" y="{y(hi) + 4:.1f}" fill="#8a93a6" {font} text-anchor="end">{money(hi)}</text>',
+    ]
+    if lo < 0:
+        parts.append(
+            f'<text x="{ML - 8}" y="{y(lo) + 4:.1f}" fill="#8a93a6" {font} text-anchor="end">{money(lo)}</text>'
+        )
+    for i, label in enumerate(labels):
+        parts.append(
+            f'<text x="{ML + i * slot + slot / 2:.1f}" y="{H - MB + 20}" fill="#E8890C" {font} text-anchor="middle">{label}</text>'
+        )
+    for (name, vals), color in zip(series.items(), colors):
+        pts = [(ML + i * slot + slot / 2, y(v)) for i, v in enumerate(vals)]
+        dash = ' stroke-dasharray="6 5"' if name in dashed else ""
+        parts.append(
+            '<polyline points="'
+            + " ".join(f"{px:.1f},{py:.1f}" for px, py in pts)
+            + f'" fill="none" stroke="{color}" stroke-width="2"{dash}/>'
+        )
+        parts += [
+            f'<circle cx="{px:.1f}" cy="{py:.1f}" r="3.5" fill="{color}"><title>{labels[i]} · {name}: {money(vals[i])}</title></circle>'
+            for i, (px, py) in enumerate(pts)
+        ]
+    return f'<svg viewBox="0 0 {W} {H}" width="100%" style="height:auto;display:block;">{"".join(parts)}</svg>'
+
+
 def table(headers, rows):
     head = "".join(f"<th>{h}</th>" for h in headers)
     body = "".join(

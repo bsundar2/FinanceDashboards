@@ -1088,6 +1088,37 @@ def year_over_year(this_year: pd.DataFrame, last_year: pd.DataFrame) -> pd.DataF
     return _with_change(table)
 
 
+def monthly_year_over_year(
+    this_year: pd.DataFrame,
+    last_year: pd.DataFrame,
+    budgets: pd.DataFrame,
+    months: pd.PeriodIndex,
+    group: str | None = None,
+    category: str | None = None,
+) -> pd.DataFrame:
+    """Your share per month, this year against last year's same months:
+    this_year and last_year, one row per month so far (every month present, 0
+    if nothing was spent), for all spending, one category group or one
+    sub-category. Last year's sub-categories are put in groups by this year's
+    Monthly Expenses tab, so the two lines are always the same slice."""
+
+    def monthly(expenses: pd.DataFrame, index: pd.PeriodIndex) -> pd.Series:
+        grouped = with_groups(expenses, budgets)
+        if group is not None:
+            grouped = grouped[grouped["group"] == group]
+        if category is not None:
+            grouped = grouped[grouped["category"] == category]
+        return grouped.groupby("month")["my_share"].sum().reindex(index).fillna(0.0)
+
+    return pd.DataFrame(
+        {
+            "this_year": monthly(this_year, months).to_numpy(),
+            "last_year": monthly(last_year, months - 12).to_numpy(),
+        },
+        index=months,
+    )
+
+
 # ── Liquidity ───────────────────────────────────────────────────────────────
 
 
