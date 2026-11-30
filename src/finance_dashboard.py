@@ -26,11 +26,12 @@ def __():
         stat_tile,
         table,
     )
-    from src.finance_widgets import ShareBar
+    from src.finance_widgets import PickList, ShareBar
 
     return (
         OVERVIEW,
         PALETTE,
+        PickList,
         STYLE,
         ShareBar,
         fold,
@@ -163,30 +164,29 @@ def __(mo, reload):
 
 
 @app.cell
-def __(expenses, mo, money, pf):
+def __(PickList, expenses, mo, money, pf):
     # The biggest expenses to pick one-offs from. Created here, apart from the
-    # cell that draws it, so ticking the box below doesn't reset the picks.
+    # cell that draws it, so ticking the box below doesn't reset the picks. The
+    # picks are kept in the browser (see PickList), so they survive a reload.
     _candidates = pf.one_off_candidates(expenses)
-    _labels = {}
-    for _row in _candidates.itertuples():
-        _label = f"{_row.date:%Y-%m-%d} · {_row.description} · {_row.category} · {money(_row.my_share)}"
-        while _label in _labels:
-            _label += " "
-        _labels[_label] = _row.key
-    # max_selections keeps marimo from offering "Select all", which would mark
-    # every candidate as a one-off in one click
-    one_off_picker = mo.ui.multiselect(
-        options=_labels,
-        label="",
-        full_width=True,
-        max_selections=max(len(_labels), 1),
+    one_off_picker = mo.ui.anywidget(
+        PickList(
+            options=[
+                [
+                    _row.key,
+                    f"{_row.date:%Y-%m-%d} · {_row.description} · {_row.category} · {money(_row.my_share)}",
+                ]
+                for _row in _candidates.itertuples()
+            ],
+            storage_key="findash.one-offs",
+        )
     )
     return (one_off_picker,)
 
 
 @app.cell
 def __(include_one_offs, mo, one_off_picker):
-    mo.stop(not one_off_picker.options)
+    mo.stop(not one_off_picker.value["options"])
     mo.Html(f"""
     <div class="t-controls">
       <div style="flex: 1; min-width: 0;">
@@ -211,7 +211,7 @@ def __(
     pf,
 ):
     # ── Everything the sections below draw ──────────────────────────────────
-    everyday, one_offs = pf.split_marked(expenses, one_off_picker.value)
+    everyday, one_offs = pf.split_marked(expenses, one_off_picker.value["selected"])
     if include_one_offs.value:
         # Checked: every expense is charted and counted, one-offs included
         everyday = expenses
