@@ -123,3 +123,135 @@ class ShareBar(anywidget.AnyWidget):
     selected = traitlets.Unicode("").tag(sync=True)
     allow_none = traitlets.Bool(False).tag(sync=True)
     height = traitlets.Int(34).tag(sync=True)
+
+
+# A searchable checklist whose ticks are kept in the browser's localStorage,
+# so the picks survive a reload. Everything happens in the page: it reads the
+# saved keys when it draws and writes them on every click, then hands the
+# list to Python through `selected`, so there is no Python-to-page push to race
+# with the first load.
+_PICK_ESM = r"""
+function render({ model, el }) {
+  const storageKey = model.get("storage_key");
+  const options = model.get("options");
+  const known = new Set(options.map((o) => o[0]));
+  const picked = new Set(model.get("selected"));
+  try {
+    for (const k of JSON.parse(localStorage.getItem(storageKey) || "[]")) picked.add(k);
+  } catch (e) {}
+
+  const push = () => {
+    const keys = [...picked];
+    model.set("selected", keys);
+    model.save_changes();
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(keys));
+    } catch (e) {}
+  };
+
+  const head = document.createElement("div");
+  head.className = "head";
+  const search = document.createElement("input");
+  search.type = "search";
+  search.placeholder = "Search expenses";
+  const count = document.createElement("span");
+  count.className = "count";
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.textContent = "Clear";
+  head.append(search, count, clear);
+  const list = document.createElement("div");
+  list.className = "list";
+  const extra = document.createElement("div");
+  extra.className = "extra";
+  el.append(head, list, extra);
+
+  const rows = options.map(([key, label]) => {
+    const row = document.createElement("label");
+    row.className = "row";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.onchange = () => {
+      if (box.checked) picked.add(key);
+      else picked.delete(key);
+      push();
+      refresh();
+    };
+    const text = document.createElement("span");
+    text.textContent = label;
+    row.append(box, text);
+    list.append(row);
+    return { key, label, row, box };
+  });
+
+  const refresh = () => {
+    const q = search.value.trim().toLowerCase();
+    rows.forEach((r) => {
+      r.box.checked = picked.has(r.key);
+      r.row.classList.toggle("on", r.box.checked);
+      r.row.style.display = !q || r.label.toLowerCase().includes(q) ? "" : "none";
+    });
+    count.textContent = `${picked.size} marked`;
+    clear.disabled = picked.size === 0;
+    const hidden = [...picked].filter((k) => !known.has(k)).length;
+    extra.textContent = hidden
+      ? `${hidden} saved pick${hidden > 1 ? "s" : ""} not among the biggest expenses listed here`
+      : "";
+  };
+  search.oninput = refresh;
+  clear.onclick = () => {
+    picked.clear();
+    push();
+    refresh();
+  };
+  refresh();
+  // Tell Python what was restored from the browser
+  push();
+}
+export default { render };
+"""
+
+_PICK_CSS = """
+:host { display: block; }
+.head { display: flex; align-items: center; gap: 0.7rem; margin: 0 0 0.5rem; }
+.head input {
+  flex: 1; min-width: 0; font: 0.8rem 'IBM Plex Mono', monospace; color: #c8d0e0;
+  background: #0f1218; border: 1px solid #1e2330; border-radius: 3px; padding: 0.4rem 0.6rem;
+}
+.count { font: 0.75rem 'IBM Plex Mono', monospace; color: #8a93a6; white-space: nowrap; }
+.head button {
+  font: 0.75rem 'IBM Plex Mono', monospace; color: #8a93a6; background: transparent;
+  border: 1px solid #1e2330; border-radius: 999px; padding: 0.25rem 0.7rem; cursor: pointer;
+}
+.head button:hover:not(:disabled) { color: #e8edf5; border-color: #3a4256; }
+.head button:disabled { opacity: 0.4; cursor: default; }
+.list {
+  max-height: 14rem; overflow-y: auto; border: 1px solid #1e2330; border-radius: 3px;
+  background: #0f1218;
+}
+.row {
+  display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.45rem 0.7rem;
+  font: 0.78rem 'IBM Plex Mono', monospace; color: #8a93a6; cursor: pointer;
+  border-bottom: 1px solid #161a22;
+}
+.row:last-child { border-bottom: 0; }
+.row:hover { color: #e8edf5; }
+.row.on { color: #E8890C; }
+.row input { margin-top: 0.15rem; accent-color: #E8890C; }
+.extra { margin-top: 0.4rem; font: 0.72rem 'IBM Plex Mono', monospace; color: #8a93a6; }
+.extra:empty { display: none; }
+"""
+
+
+class PickList(anywidget.AnyWidget):
+    """A searchable checklist of [key, label] `options`; the ticked keys are
+    `selected`. They're kept in the browser's localStorage under
+    `storage_key`, so they survive a reload (on that browser only), and merged
+    in when the list is drawn. Keys saved earlier that aren't in `options`
+    any more stay selected."""
+
+    _esm = _PICK_ESM
+    _css = _PICK_CSS
+    options = traitlets.List(traitlets.List()).tag(sync=True)
+    selected = traitlets.List(traitlets.Unicode()).tag(sync=True)
+    storage_key = traitlets.Unicode("picks").tag(sync=True)
