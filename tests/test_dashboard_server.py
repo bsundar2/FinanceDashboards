@@ -130,7 +130,11 @@ def test_both_notebooks_load_the_heartbeat_script():
     src = Path(ds.__file__).parent
     head = (src / "heartbeat_head.html").read_text()
     assert ds.HEARTBEAT_PATH in head
-    for notebook in ("finance_dashboard.py", "net_worth_dashboard.py"):
+    for notebook in (
+        "finance_dashboard.py",
+        "net_worth_dashboard.py",
+        "investments_dashboard.py",
+    ):
         assert 'html_head_file="heartbeat_head.html"' in (src / notebook).read_text()
 
 
@@ -148,7 +152,11 @@ class TestPwa:
             assert icon_response.headers["content-type"] == "image/png"
 
     def test_marimos_own_manifest_links_get_ours(self, client):
-        for path in ("/manifest.json", "/net-worth/manifest.json"):
+        for path in (
+            "/manifest.json",
+            "/net-worth/manifest.json",
+            "/investments/manifest.json",
+        ):
             assert client.get(path).json()["short_name"] == "FinDash"
 
     def test_service_worker_is_public_and_never_cached(self, client):
@@ -182,7 +190,11 @@ class TestDemoMode:
         assert manifest["name"] == manifest["short_name"] == "FinDash Demo"
         assert manifest["theme_color"] == ds.DEMO_THEME_COLOR
         assert manifest["start_url"] == "/" and manifest["display"] == "standalone"
-        for path in ("/manifest.json", "/net-worth/manifest.json"):
+        for path in (
+            "/manifest.json",
+            "/net-worth/manifest.json",
+            "/investments/manifest.json",
+        ):
             assert client.get(path).json()["short_name"] == "FinDash Demo"
 
     def test_demo_serves_its_own_icons_at_the_same_paths(self, client, monkeypatch):

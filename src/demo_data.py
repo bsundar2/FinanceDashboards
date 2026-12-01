@@ -45,6 +45,7 @@ BANK_COLUMNS = ["Institution", "Account Name", "Balance", "Balance As Of"]
 HOLDINGS_COLUMNS = [
     "Institution", "Account Name", "Symbol", "Description", "Shares",
     "Market Value", "Cost Basis (raw)", "Purchase Price (raw)", "Currency", "As Of",
+    "Price", "Previous Close", "Quote Date",
 ]  # fmt: skip
 DIVIDEND_COLUMNS = [
     "Transaction ID", "Posted", "Institution", "Account Name", "Security",
@@ -454,6 +455,7 @@ def build_accounts_data(rng: random.Random, today: datetime.date, year: int) -> 
     )
     sections: list[list] = [[] for _ in range(5)]
     manual, bank, holdings = [], [], []
+    moves: dict = {}  # each security's move today
     contributions: dict[tuple, dict] = {}
     as_of = datetime.datetime.combine(today, datetime.time())
 
@@ -487,9 +489,12 @@ def build_accounts_data(rng: random.Random, today: datetime.date, year: int) -> 
             )
             for symbol, shares, value in _positions(account.weights, balance):
                 description, price = SECURITIES[symbol][0], SECURITIES[symbol][1]
+                # One day's move per security, the same in every account
+                move = moves.setdefault(symbol, rng.uniform(-0.025, 0.025))
                 holdings.append([
                     account.institution, name, symbol, description, shares, value,
                     round(value * 0.78, 2), round(price * 0.78, 2), "USD", as_of,
+                    round(price, 2), round(price / (1 + move), 2), as_of,
                 ])  # fmt: skip
     contribution_rows = [
         bt.ContributionRow(kind, detail, months)
