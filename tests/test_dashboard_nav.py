@@ -8,6 +8,7 @@ class TestNavLinks:
         for var in (
             "FINANCE_DASHBOARD_URL",
             "NET_WORTH_DASHBOARD_URL",
+            "INVESTMENTS_DASHBOARD_URL",
             "PNL_DASHBOARD_URL",
             "SPENDING_DASHBOARD_URL",
         ):
@@ -15,6 +16,7 @@ class TestNavLinks:
         assert nav.nav_links(nav.OVERVIEW) == [
             ("Yearly Overview", "/", True, False),
             ("Net Worth", "/net-worth", False, False),
+            ("Investments", "/investments", False, False),
         ]
 
     def test_swing_trading_link_appears_once_its_url_is_set(self, monkeypatch):

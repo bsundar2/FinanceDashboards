@@ -1,5 +1,5 @@
-"""The menu bar at the top of each dashboard, linking the Yearly Overview and
-Net Worth pages, both served by src/dashboard_server.py, and the separate apps
+"""The menu bar at the top of each dashboard, linking the Yearly Overview,
+Net Worth and Investments pages, all served by src/dashboard_server.py, and the separate apps
 hosted elsewhere: Swing Trading (FinanceToSheets's P&L tracker) and Spending
 (SplitwiseToSheets's dashboard). A separate app is linked only when its URL
 env var is set.
@@ -11,6 +11,7 @@ import os
 
 OVERVIEW = "overview"
 NET_WORTH = "net_worth"
+INVESTMENTS = "investments"
 PNL = "pnl"
 SPENDING = "spending"
 
@@ -21,6 +22,7 @@ SPENDING = "spending"
 _LINKS = [
     (OVERVIEW, "Yearly Overview", "FINANCE_DASHBOARD_URL", "/", False),
     (NET_WORTH, "Net Worth", "NET_WORTH_DASHBOARD_URL", "/net-worth", False),
+    (INVESTMENTS, "Investments", "INVESTMENTS_DASHBOARD_URL", "/investments", False),
     (PNL, "Swing Trading", "PNL_DASHBOARD_URL", "", True),
     (SPENDING, "Spending", "SPENDING_DASHBOARD_URL", "", True),
 ]
