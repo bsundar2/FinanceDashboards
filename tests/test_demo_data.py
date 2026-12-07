@@ -104,6 +104,11 @@ class TestDashboardReadsIt:
         assert net_worth[pf.NET_WORTH].iloc[-1] > net_worth[pf.NET_WORTH].iloc[0] > 0
         assert items["take_home"][0] > 0 and "take_home_savings" in items
 
+    def test_savings_log_is_filled(self, calc):
+        log = pf.parse_savings_log(self.matrix(calc, bt.SAVINGS_LOG))
+        assert set(log) == {"dividends", "interest", "stock_gain"}
+        assert log["dividends"] > 0 and log["interest"] > 0
+
     def test_every_account_row_reconciles_with_its_holdings(self, calc):
         today = pd.Timestamp(TODAY)
         months = pf.months_of(2026, today)

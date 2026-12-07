@@ -636,6 +636,25 @@ def add_holdings_tabs(
     stocks["K2"].font = bt.TOTAL_FONT
     stocks["K3"] = projected
     stocks["K3"].number_format = bt.MONEY
+    return dividends
+
+
+def add_savings_log(wb, dividends: list, today: datetime.date, year: int, rng):
+    """Fill the Savings Log's hand-entered rows (B5:B7): dividends match this
+    year's ledger, interest and realized gain/loss are made up and grow with
+    the months elapsed."""
+    log = wb[bt.SAVINGS_LOG]
+    paid = sum(r[6] for r in dividends if r[1].year == year)
+    elapsed = today.month - 1 + today.day / 31 if today.year == year else 12
+    values = (
+        round(paid, 2),
+        round(elapsed * rng.uniform(95, 115), 2),
+        round(elapsed * rng.uniform(-40, 140), 2),
+    )
+    for offset, value in enumerate(values):
+        cell = log[f"B{5 + offset}"]
+        cell.value = value
+        cell.number_format = bt.MONEY
 
 
 def build_demo_workbook(
@@ -683,7 +702,8 @@ def build_demo_workbook(
     bank_rows = [row for _, row in data["bank"]]
     _write_table(wb.create_sheet(BANK_ACCOUNTS_TAB), BANK_COLUMNS, bank_rows,
                  money_cols=(3,))  # fmt: skip
-    add_holdings_tabs(wb, data["holdings"], today, year, rng)
+    dividends = add_holdings_tabs(wb, data["holdings"], today, year, rng)
+    add_savings_log(wb, dividends, today, year, rng)
     return wb
 
 
