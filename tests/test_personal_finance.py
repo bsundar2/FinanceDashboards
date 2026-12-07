@@ -1097,3 +1097,92 @@ class TestLoadProjectedDividends:
     def test_missing_tab_or_empty_cell_is_none(self, monkeypatch):
         assert self._load(monkeypatch, {}) is None
         assert self._load(monkeypatch, {"Stocks": [[], [], ["x"]]}) is None
+
+
+class TestDiversification:
+    @pytest.fixture
+    def inputs(self):
+        return (
+            pf.parse_net_worth(OLD_NET_WORTH, MONTHS),
+            pf.net_worth_accounts(OLD_NET_WORTH, MONTHS),
+        )
+
+    def test_parts_from_categories_and_securities(self, inputs):
+        net_worth, accounts = inputs
+        d = pf.diversification(net_worth, accounts, OLD_HOLDINGS)
+
+        # Categories 10 / 225 / 340 / 220 are close to three equal slices
+        shares = pd.Series([10, 225, 340, 220]) / 795
+        assert d["mix"] == pytest.approx(
+            (1 / (shares**2).sum() - 1) / (pf.MIX_TARGET - 1) * 100
+        )
+        # Five securities (cash and the I-Bonds row aren't), the fund held
+        # in two retirement sources counted once: 300 of 560 is the largest
+        assert d["positions"] == 5
+        assert d["top_holdings"][0] == ("SSPNLM", pytest.approx(300 / 560))
+        assert d["top"] == 0  # 54% is past TOP_BAD
+        assert 0 < d["spread"] < 100
+        assert d["largest"] == ("Retirement", pytest.approx(340 / 795))
+        parts = pf.DIVERSIFICATION_WEIGHTS
+        assert d["score"] == pytest.approx(
+            parts["mix"] * d["mix"]
+            + parts["spread"] * d["spread"]
+            + parts["top"] * d["top"]
+        )
+
+    def test_without_holdings_the_score_is_the_mix(self, inputs):
+        net_worth, accounts = inputs
+        d = pf.diversification(net_worth, accounts, pd.DataFrame())
+
+        assert d["spread"] is None and d["top"] is None
+        assert d["positions"] == 0
+        assert d["score"] == pytest.approx(d["mix"])
+
+    def test_one_category_and_one_position_scores_zero(self):
+        values = [
+            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
+            ["", "Brokerage", "Stocks", "Robinhood", 100, 100, 100],
+            ["Subtotal – Investments", "", "", "", 100, 100, 100],
+            ["Subtotal – Checking & Savings", "", "", "", 0, 0, 0],
+            ["Subtotal – Retirement", "", "", "", 0, 0, 0],
+            ["Subtotal – Real Estate", "", "", "", 0, 0, 0],
+            ["Subtotal – Liabilities", "", "", "", 0, 0, 0],
+            ["NET WORTH", "", "", "", 100, 100, 100],
+        ]
+        holdings = pd.DataFrame(
+            {
+                "Institution": ["Robinhood"],
+                "Account Name": ["Individual"],
+                "Symbol": ["NVDA"],
+                "Description": ["Nvidia"],
+                "Shares": [1],
+                "Market Value": [100],
+            }
+        )
+        d = pf.diversification(
+            pf.parse_net_worth(values, MONTHS),
+            pf.net_worth_accounts(values, MONTHS),
+            holdings,
+        )
+
+        assert d["score"] == 0
+        assert d["label"] == "Concentrated"
+
+    def test_no_assets_has_no_score(self):
+        values = [
+            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
+            ["Subtotal – Investments", "", "", "", 0, 0, 0],
+            ["Subtotal – Checking & Savings", "", "", "", 0, 0, 0],
+            ["Subtotal – Retirement", "", "", "", 0, 0, 0],
+            ["Subtotal – Real Estate", "", "", "", 0, 0, 0],
+            ["Subtotal – Liabilities", "", "", "", 0, 0, 0],
+            ["NET WORTH", "", "", "", 0, 0, 0],
+        ]
+        assert (
+            pf.diversification(
+                pf.parse_net_worth(values, MONTHS),
+                pf.net_worth_accounts(values, MONTHS),
+                pd.DataFrame(),
+            )
+            is None
+        )

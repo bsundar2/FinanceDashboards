@@ -979,6 +979,106 @@ def allocation(
     return by_category.reset_index(drop=True), by_type
 
 
+# ── Diversification ─────────────────────────────────────────────────────────
+
+# Effective number of asset categories / of securities that earns full marks
+# on its part of the score, and the largest position that's fine (at or
+# below the first) and the one that scores nothing (at or above the second)
+MIX_TARGET = 3
+POSITIONS_TARGET = 15
+TOP_OK, TOP_BAD = 0.10, 0.40
+# What each part counts for (re-spread over the parts that can be computed)
+DIVERSIFICATION_WEIGHTS = {"mix": 0.5, "spread": 0.3, "top": 0.2}
+
+
+def _effective_number(shares: pd.Series) -> float:
+    """1 / sum of squared shares: how many equal slices the split is worth
+    (4 equal slices = 4, one slice holding nearly everything = about 1)."""
+    return float(1 / (shares**2).sum())
+
+
+def _clamp(x: float) -> float:
+    return min(1.0, max(0.0, x))
+
+
+def diversification(
+    net_worth: pd.DataFrame, accounts: pd.DataFrame, holdings: pd.DataFrame
+) -> dict | None:
+    """A 0-100 score for how spread out your assets are, from the latest month.
+
+    Three parts, each 0-100:
+    - mix: the asset categories (cash, investments, retirement, real estate,
+      net of the mortgage) by their effective number, full marks at
+      MIX_TARGET equal slices.
+    - spread: the securities in Investments and Retirement (one per ticker,
+      across accounts; cash and accounts with no holdings left out) by their
+      effective number, full marks at POSITIONS_TARGET.
+    - top: the largest security's share of those securities, full marks at
+      TOP_OK or less and none at TOP_BAD or more.
+    The score is their weighted average (DIVERSIFICATION_WEIGHTS), over the
+    parts that can be computed: without holdings it's the mix alone. Each
+    ticker counts as one position, so a single broad index fund reads as
+    concentrated even though it holds hundreds of stocks.
+
+    Returns None when there are no assets; otherwise {"score", "label",
+    "mix", "spread", "top" (each None when not computable), "largest"
+    (category, share), "top_holdings" ((symbol, share) of the biggest three)
+    and "positions" (how many securities)}."""
+    categories = allocation(accounts, net_worth)[0]
+    values = categories.set_index("category")["value"]
+    values = values[values > 0]
+    if values.empty:
+        return None
+    shares = values / values.sum()
+    parts = {
+        "mix": _clamp((_effective_number(shares) - 1) / (MIX_TARGET - 1)),
+        "spread": None,
+        "top": None,
+    }
+
+    top_holdings, positions = [], 0
+    rows = [
+        category_holdings(holdings, accounts, c)
+        for c in INVESTED
+        if c in set(accounts["Category"])
+    ]
+    if rows and not holdings.empty:
+        df = pd.concat(rows, ignore_index=True)
+        df = df[~df["Description"].isin([CASH_AND_OTHER, BALANCE_ONLY])]
+        df = df[df["Value"] > 0]
+        # A security held in several accounts is one position
+        by_symbol = df.groupby(
+            df["Symbol"].where(df["Symbol"] != "", df["Description"])
+        )["Value"].sum()
+        by_symbol = by_symbol.sort_values(ascending=False)
+        positions = len(by_symbol)
+        if positions:
+            weights = by_symbol / by_symbol.sum()
+            parts["spread"] = _clamp(
+                (_effective_number(weights) - 1) / (POSITIONS_TARGET - 1)
+            )
+            parts["top"] = _clamp(1 - (weights.iloc[0] - TOP_OK) / (TOP_BAD - TOP_OK))
+            top_holdings = [(str(k), float(v)) for k, v in weights.head(3).items()]
+
+    used = {k: v for k, v in parts.items() if v is not None}
+    total_weight = sum(DIVERSIFICATION_WEIGHTS[k] for k in used)
+    score = (
+        sum(DIVERSIFICATION_WEIGHTS[k] * v for k, v in used.items()) / total_weight
+    ) * 100
+    return {
+        "score": score,
+        "label": (
+            "Well diversified"
+            if score >= 75
+            else "Moderately diversified" if score >= 50 else "Concentrated"
+        ),
+        **{k: None if v is None else v * 100 for k, v in parts.items()},
+        "largest": (str(shares.idxmax()), float(shares.max())),
+        "top_holdings": top_holdings,
+        "positions": positions,
+    }
+
+
 # ── Savings rate ────────────────────────────────────────────────────────────
 
 
