@@ -1,3 +1,11 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "marimo",
+#     "pandas",
+#     "anywidget",
+# ]
+# ///
 import marimo
 
 __generated_with = "0.6.0"
@@ -5,7 +13,33 @@ app = marimo.App(width="full", html_head_file="heartbeat_head.html")
 
 
 @app.cell
-def __():
+async def __():
+    # In the browser (the static site, scripts/build_static.py) the notebook is
+    # all that was loaded, so fetch the app's own modules first. On a server
+    # they are already importable.
+    import sys
+
+    import marimo as _mo
+
+    if sys.platform == "emscripten":
+        from pyodide.http import pyfetch
+
+        _archive = await pyfetch(
+            str(_mo.notebook_location() / "public" / "findash_src.zip")
+        )
+        await _archive.unpack_archive(extract_dir="/findash")
+        sys.path.insert(0, "/findash")
+
+        from src.runtime import init_browser
+
+        await init_browser()  # the page's settings, which env() reads
+    ready = True
+    return (ready,)
+
+
+@app.cell
+def __(ready):
+    ready  # the modules are importable now
     import html
 
     import marimo as mo
@@ -77,13 +111,13 @@ def __(mo):
 
 
 @app.cell
-def __(mo, pd, pf, reload):
+async def __(mo, pd, pf, reload):
     # ── Load the budget spreadsheet (re-runs on Reload) ─────────────────────
     reload.value
     spreadsheet_name = pf.budget_spreadsheet_name()
     today = pd.Timestamp.today().normalize()
     try:
-        workbook = pf.load_budget_workbook(spreadsheet_name)
+        workbook = await pf.aload_budget_workbook(spreadsheet_name)
         load_error = None
     except Exception as e:  # shown on the page instead of a stack trace
         workbook, load_error = None, f"{type(e).__name__}: {e}"
@@ -91,22 +125,22 @@ def __(mo, pd, pf, reload):
 
 
 @app.cell
-def __(pf, reload, spreadsheet_name, today, load_error):
+async def __(pf, reload, spreadsheet_name, today, load_error):
     # ── Optional extras: each leaves its section out if it can't be read ────
     reload.value
     _year = pf.budget_year(spreadsheet_name, today)
     previous_expenses = (
         None
         if load_error
-        else pf.load_previous_year_expenses(spreadsheet_name, _year, today)
+        else await pf.aload_previous_year_expenses(spreadsheet_name, _year, today)
     )
     try:
-        dividends = pf.parse_dividends(pf.load_dividends())
+        dividends = pf.parse_dividends(await pf.aload_dividends())
         dividends_error = None
     except Exception as e:
         dividends, dividends_error = None, f"{type(e).__name__}: {e}"
     try:
-        projected_dividends = pf.load_projected_dividends()
+        projected_dividends = await pf.aload_projected_dividends()
     except Exception:
         projected_dividends = None
     return dividends, dividends_error, previous_expenses, projected_dividends
