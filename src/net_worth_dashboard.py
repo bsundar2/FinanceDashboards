@@ -239,6 +239,16 @@ def __(
             "amb",
         ),
         stat_tile(
+            "Sector spread",
+            _part("sectors"),
+            (
+                f"{html.escape(_d['sector_shares'][0][0])} {_d['sector_shares'][0][1]:.0%} · covers {_d['sector_coverage']:.0%} of securities"
+                if _d["sector_shares"]
+                else "no sector data"
+            ),
+            "amb",
+        ),
+        stat_tile(
             "In broad funds",
             f"{_d['broad_share']:.0%}" if _d["positions"] else "–",
             "of securities, each counted as many holdings",
@@ -247,7 +257,7 @@ def __(
     ]
     _rows = [
         [
-            ("Asset mix · 50%", "tk"),
+            ("Asset mix · 40%", "tk"),
             (_part("mix"), ""),
             (
                 f"How evenly the asset categories share your assets; full marks at {pf.MIX_TARGET} equal slices",
@@ -255,7 +265,7 @@ def __(
             ),
         ],
         [
-            ("Holdings spread · 30%", "tk"),
+            ("Holdings spread · 25%", "tk"),
             (_part("spread"), ""),
             (
                 f"How evenly your securities (Investments and Retirement, one per ticker) share their total, a broad fund counting as {pf.BROAD_FUND_SLICES} holdings; full marks at {pf.POSITIONS_TARGET} equal ones",
@@ -263,19 +273,42 @@ def __(
             ),
         ],
         [
-            ("Largest holding · 20%", "tk"),
+            ("Largest holding · 15%", "tk"),
             (_part("top"), ""),
             (
                 f"The biggest holding that isn't a broad fund: full marks at {pf.TOP_OK:.0%} of securities or less, none at {pf.TOP_BAD:.0%}+",
                 "",
             ),
         ],
+        [
+            ("Sector spread · 20%", "tk"),
+            (_part("sectors"), ""),
+            (
+                f"How evenly the securities that have sectors (Yahoo's, from holdings_dump's Sector Mix; a fund is spread by its weightings) share their total; full marks at {pf.SECTOR_TARGET} equal sectors. Left out when under {pf.SECTOR_MIN_COVERAGE:.0%} of securities have sectors, and crypto, bond funds and unknown funds are never counted",
+                "",
+            ),
+        ],
     ]
+    _sectors = (
+        fold(
+            f"{len(_d['sector_shares'])} sectors",
+            f"{_d['sector_coverage']:.0%} of securities classified",
+            table(
+                ["Sector", "Share of classified"],
+                [
+                    [(html.escape(n), "tk"), (f"{w:.1%}", "")]
+                    for n, w in _d["sector_shares"]
+                ],
+            ),
+        )
+        if _d["sector_shares"]
+        else ""
+    )
     _note = (
-        f"Couldn't read holdings_dump ({html.escape(holdings_error)}), so holdings spread and largest holding are left out."
+        f"Couldn't read holdings_dump ({html.escape(holdings_error)}), so holdings spread, largest holding and sector spread are left out."
         if holdings_error
         else (
-            "No holdings found, so holdings spread and largest holding are left out."
+            "No holdings found, so holdings spread, largest holding and sector spread are left out."
             if _d["positions"] == 0
             else f"Biggest single holdings: {_top or 'none'}. Broad-market funds (listed tickers, target-date and total-market or S&P 500 index funds) count as already diversified."
         )
@@ -285,6 +318,7 @@ def __(
       <div class="t-section">Diversification · {net_worth.index[-1].strftime('%b')}</div>
       <div class="t-kpis t-kpis-3">{"".join(_first + _second)}</div>
       <div class="t-note">{_note}</div>
+      {_sectors}
       {fold("How it's scored", f"{_d['score']:.0f} out of 100", table(["Part", "Score", "Measures"], _rows))}
     </div>""")
     return

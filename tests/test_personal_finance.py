@@ -1136,7 +1136,9 @@ class TestDiversification:
         )
         assert 0 < d["spread"] < 100
         assert d["largest"] == ("Retirement", pytest.approx(340 / 795))
-        w = pf.DIVERSIFICATION_WEIGHTS
+        # No Sector Mix column, so that part drops out
+        assert d["sectors"] is None and d["sector_shares"] == []
+        w = {k: v for k, v in pf.DIVERSIFICATION_WEIGHTS.items() if d[k] is not None}
         assert d["score"] == pytest.approx(
             sum(w[k] * d[k] for k in w) / sum(w.values())
         )
@@ -1239,3 +1241,88 @@ class TestDiversification:
             )
             is None
         )
+
+
+class TestSectorMix:
+    def test_parse_skips_blank_and_malformed_parts(self):
+        assert pf.parse_sector_mix("Technology:0.3|Energy:0.05") == {
+            "Technology": 0.3,
+            "Energy": 0.05,
+        }
+        assert pf.parse_sector_mix("") == {}
+        assert pf.parse_sector_mix(None) == {}
+        assert pf.parse_sector_mix("junk|Energy:x|:0.2|Utilities:0") == {}
+
+    def test_exposure_spreads_a_fund_and_leaves_out_the_unclassified(self):
+        holdings = pd.DataFrame(
+            {
+                "Symbol": ["AAA", "FUND", "COIN"],
+                "Sector Mix": ["Technology:1", "Technology:0.5|Energy:0.25", ""],
+            }
+        )
+        by_symbol = pd.Series({"AAA": 100.0, "FUND": 200.0, "COIN": 50.0})
+
+        exposure = pf.sector_exposure(by_symbol, holdings)
+
+        # The fund's last quarter has no sector
+        assert dict(exposure) == {"Technology": 200.0, "Energy": 50.0}
+
+    def test_no_column_no_exposure(self):
+        assert pf.sector_exposure(pd.Series({"AAA": 1.0}), OLD_HOLDINGS).empty
+
+
+class TestDiversificationSectors:
+    def _run(self, sector_mixes):
+        values = [
+            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
+            ["", "Brokerage", "Stocks", "Robinhood", 400, 400, 400],
+            ["Subtotal – Investments", "", "", "", 400, 400, 400],
+            ["NET WORTH", "", "", "", 400, 400, 400],
+        ] + [
+            [f"Subtotal – {k}", "", "", "", 0, 0, 0]
+            for k in ("Checking", "Retirement", "Real Estate", "Liabilities")
+        ]
+        symbols = list(sector_mixes)
+        holdings = pd.DataFrame(
+            {
+                "Institution": "Robinhood",
+                "Account Name": "Individual",
+                "Symbol": symbols,
+                "Description": [f"{s} Inc" for s in symbols],
+                "Shares": 1,
+                "Market Value": 100,
+                "Sector Mix": [sector_mixes[s] for s in symbols],
+            }
+        )
+        return pf.diversification(
+            pf.parse_net_worth(values, MONTHS),
+            pf.net_worth_accounts(values, MONTHS),
+            holdings,
+        )
+
+    def test_one_sector_scores_zero_and_four_equal_ones_three_quarters(self):
+        one = self._run({s: "Technology:1" for s in "ABCD"})
+        four = self._run(
+            {
+                "A": "Technology:1",
+                "B": "Energy:1",
+                "C": "Utilities:1",
+                "D": "Healthcare:1",
+            }
+        )
+
+        assert one["sectors"] == 0
+        # Four equal sectors, against SECTOR_TARGET of five: (4 - 1) / (5 - 1)
+        assert four["sectors"] == pytest.approx(75)
+        assert four["sector_shares"][0] == ("Technology", pytest.approx(0.25))
+        assert four["sector_coverage"] == 1
+
+    def test_left_out_when_most_securities_have_no_sectors(self):
+        d = self._run({"A": "Technology:1", "B": "", "C": "", "D": ""})
+
+        assert d["sectors"] is None
+        assert d["sector_coverage"] == pytest.approx(0.25)
+        assert d["sector_shares"] == [("Technology", 1.0)]
+        # The score is the weighted rest, with no sector part in it
+        w = {k: v for k, v in pf.DIVERSIFICATION_WEIGHTS.items() if d[k] is not None}
+        assert "sectors" not in w
