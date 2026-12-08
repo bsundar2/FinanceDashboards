@@ -120,31 +120,63 @@ class TestSharedVsSolo:
         assert (out["shared_count"], out["solo_count"]) == (1, 1)
 
 
-class TestBiggestAndSearch:
+class TestBrowse:
     def setup_method(self):
-        self.merged = sp.merged(
-            _expenses(
-                [
-                    ("2026-01-05", "Laptop", 1200, "1", "self"),
-                    ("2026-01-06", "Coffee", 4, "2", "self"),
-                    ("2026-01-07", "Laptop return", -300, "3", "self"),
-                ]
-            )
-        )
+        rows = [
+            ("2026-01-05", "Laptop", 1200, "1", "self", "Tech"),
+            ("2026-01-06", "Coffee", 4, "2", "self", "Dining"),
+            ("2026-01-07", "Laptop return", -300, "3", "self", "Tech"),
+            ("2026-01-08", "Lunch", 15, "4", "self", "Dining"),
+            ("2026-01-09", "Phone case", 25, "5", "self", "Tech"),
+        ]
+        df = _expenses([r[:5] for r in rows])
+        df["category"] = [r[5] for r in rows]
+        self.merged = sp.merged(df)
 
-    def test_biggest_leaves_out_refunds(self):
-        out = sp.biggest_expenses(self.merged, n=5)
-        assert out["description"].tolist() == ["Laptop", "Coffee"]
+    def _names(self, **kwargs):
+        shown, _, _ = sp.browse(self.merged, **kwargs)
+        return shown["description"].tolist()
 
-    def test_search_matches_text_case_insensitively_newest_first(self):
-        out = sp.search(self.merged, "LAPTOP")
-        assert out["description"].tolist() == ["Laptop return", "Laptop"]
+    def test_biggest_first_with_refunds_last_by_default(self):
+        assert self._names() == [
+            "Laptop",
+            "Phone case",
+            "Lunch",
+            "Coffee",
+            "Laptop return",
+        ]
 
-    def test_search_matches_category(self):
-        assert len(sp.search(self.merged, "misc")) == 3
+    def test_newest_first(self):
+        assert self._names(newest_first=True)[0] == "Phone case"
 
-    def test_blank_search_finds_nothing(self):
-        assert sp.search(self.merged, "  ").empty
+    def test_filters_by_category(self):
+        assert self._names(categories=["Dining"]) == ["Lunch", "Coffee"]
+
+    def test_several_categories(self):
+        assert len(self._names(categories=["Dining", "Tech"])) == 5
+
+    def test_a_category_nothing_is_in(self):
+        assert self._names(categories=[]) == []
+
+    def test_search_matches_description_and_category_ignoring_case(self):
+        assert self._names(query="LAPTOP") == ["Laptop", "Laptop return"]
+        assert len(self._names(query="dining")) == 2
+
+    def test_search_and_category_together(self):
+        assert self._names(categories=["Tech"], query="phone") == ["Phone case"]
+
+    def test_limit_cuts_the_rows_but_not_the_count_or_total(self):
+        shown, count, total = sp.browse(self.merged, categories=["Tech"], limit=1)
+        assert shown["description"].tolist() == ["Laptop"]
+        assert count == 3
+        assert total == 1200 - 300 + 25
+
+    def test_no_limit_gives_every_row(self):
+        assert len(self._names(limit=None)) == 5
+
+    def test_no_expenses(self):
+        shown, count, total = sp.browse(sp.merged(_expenses([])))
+        assert shown.empty and (count, total) == (0, 0.0)
 
 
 class TestRecurring:

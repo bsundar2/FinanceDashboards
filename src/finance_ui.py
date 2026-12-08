@@ -221,6 +221,34 @@ def legend(names, colors):
     )
 
 
+# A chart's scale is capped when its biggest value is more than CAP_FACTOR times
+# the 75th percentile of its (non-zero) values: a down payment or a one-off week
+# would otherwise squash every ordinary bar flat. The bars past the cap are
+# cut off there and labelled with their real size; charts without such a value
+# are drawn exactly as before.
+CAP_FACTOR = 3
+CAP_MIN_VALUES = 6
+
+
+def axis_cap(values):
+    """The largest value the scale should reach, or None when no value stands
+    out enough to cap it. values are magnitudes (positive numbers)."""
+    values = sorted(v for v in values if v > 0)
+    if len(values) < CAP_MIN_VALUES:
+        return None
+    p75 = values[int(0.75 * (len(values) - 1))]
+    return p75 * CAP_FACTOR if values[-1] > p75 * CAP_FACTOR else None
+
+
+def _cap_note(parts, cap_value, ML, font):
+    """The note that says the scale was capped, drawn top left (the bars cut
+    off by the cap are labelled above themselves)."""
+    parts.append(
+        f'<text x="{ML}" y="11" fill="#8a93a6" {font}>'
+        f"scale capped at {money(cap_value)} · ▲ marks a bar cut off, with its full size</text>"
+    )
+
+
 def stacked_bars_svg(labels, series, colors, line=None, line_color="#e8edf5"):
     """Bars stacked per label: positive values upward from zero, negative
     ones downward. series is {name: [value per label]}; line is an
@@ -236,11 +264,18 @@ def stacked_bars_svg(labels, series, colors, line=None, line_color="#e8edf5"):
     bottoms = [sum(min(s[i], 0) for s in series.values()) for i in range(len(labels))]
     hi = max(tops + (line or []) + [0])
     lo = min(bottoms + (line or []) + [0])
+    # Cap the scale when a value dwarfs the rest (see axis_cap)
+    hi_cap = axis_cap(tops + [v for v in (line or []) if v > 0])
+    lo_cap = axis_cap([-b for b in bottoms])
+    if hi_cap is not None:
+        hi = min(hi, hi_cap)
+    if lo_cap is not None:
+        lo = max(lo, -lo_cap)
     if hi == lo:
         hi = lo + 1
 
     def y(v):
-        return MT + (hi - v) / (hi - lo) * PH
+        return MT + (hi - min(max(v, lo), hi)) / (hi - lo) * PH
 
     parts = [
         f'<line x1="{ML}" y1="{y(0):.1f}" x2="{W - MR}" y2="{y(0):.1f}" stroke="#3a4152" stroke-width="1"/>',
@@ -270,6 +305,26 @@ def stacked_bars_svg(labels, series, colors, line=None, line_color="#e8edf5"):
             f'<text x="{ML + i * slot + slot / 2:.1f}" y="{H - MB + 20}" fill="#E8890C" font-size="11" '
             f'text-anchor="middle" font-family="IBM Plex Mono, monospace">{label}</text>'
         )
+        # A bar cut off by the cap: say how big it really is
+        cx = ML + i * slot + slot / 2
+        font = 'font-size="10" font-family="IBM Plex Mono, monospace"'
+        if tops[i] > hi:
+            parts.append(
+                f'<text x="{cx:.1f}" y="{MT - 4}" fill="#e8edf5" {font} text-anchor="middle">'
+                f"▲ {money(tops[i])}</text>"
+            )
+        if bottoms[i] < lo:
+            parts.append(
+                f'<text x="{cx:.1f}" y="{MT + PH + 12}" fill="#e8edf5" {font} text-anchor="middle">'
+                f"▼ {money(bottoms[i])}</text>"
+            )
+    if hi_cap is not None or lo_cap is not None:
+        _cap_note(
+            parts,
+            hi if hi_cap is not None else -lo,
+            ML,
+            'font-size="10" font-family="IBM Plex Mono, monospace"',
+        )
     if line:
         pts = [(ML + i * slot + slot / 2, y(v)) for i, v in enumerate(line)]
         parts.append(
@@ -296,11 +351,18 @@ def lines_svg(labels, series, colors, dashed=()):
     values = [v for s in series.values() for v in s]
     hi = max(values + [0])
     lo = min(values + [0])
+    # Cap the scale when a value dwarfs the rest (see axis_cap)
+    hi_cap = axis_cap([v for v in values if v > 0])
+    lo_cap = axis_cap([-v for v in values if v < 0])
+    if hi_cap is not None:
+        hi = min(hi, hi_cap)
+    if lo_cap is not None:
+        lo = max(lo, -lo_cap)
     if hi == lo:
         hi = lo + 1
 
     def y(v):
-        return MT + (hi - v) / (hi - lo) * PH
+        return MT + (hi - min(max(v, lo), hi)) / (hi - lo) * PH
 
     font = 'font-size="11" font-family="IBM Plex Mono, monospace"'
     parts = [
@@ -327,6 +389,16 @@ def lines_svg(labels, series, colors, dashed=()):
             f'<circle cx="{px:.1f}" cy="{py:.1f}" r="3.5" fill="{color}"><title>{labels[i]} · {name}: {money(vals[i])}</title></circle>'
             for i, (px, py) in enumerate(pts)
         ]
+        # A point cut off by the cap: ringed, with its real value written by it
+        parts += [
+            f'<circle cx="{px:.1f}" cy="{py:.1f}" r="6" fill="none" stroke="#e8edf5" stroke-width="1.5"/>'
+            f'<text x="{px:.1f}" y="{py + (-10 if vals[i] > 0 else 18):.1f}" fill="#e8edf5" {font} '
+            f'text-anchor="middle">{money(vals[i])}</text>'
+            for i, (px, py) in enumerate(pts)
+            if vals[i] > hi or vals[i] < lo
+        ]
+    if hi_cap is not None or lo_cap is not None:
+        _cap_note(parts, hi if hi_cap is not None else -lo, ML, font)
     return f'<svg viewBox="0 0 {W} {H}" width="100%" style="height:auto;display:block;">{"".join(parts)}</svg>'
 
 

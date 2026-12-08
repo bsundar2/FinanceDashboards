@@ -25,9 +25,11 @@ def __():
         stat_tile,
         table,
     )
+    from src.finance_widgets import PickList
 
     return (
         PALETTE,
+        PickList,
         SPENDING,
         STYLE,
         fold,
@@ -64,8 +66,14 @@ def __(mo):
     reload = mo.ui.button(
         label="↻ Reload from Sheets", value=0, on_click=lambda n: n + 1
     )
-    query = mo.ui.text(placeholder="Search description or category", debounce=300)
-    return query, reload
+    # Full width, or the narrow default box cuts the placeholder off
+    query = mo.ui.text(
+        placeholder="Search description or category", debounce=300, full_width=True
+    )
+    include_one_offs = mo.ui.checkbox(
+        label="Include one-offs in the charts", value=True
+    )
+    return include_one_offs, query, reload
 
 
 @app.cell
@@ -102,9 +110,7 @@ def __(
     html,
     load_error,
     mo,
-    pd,
     pf,
-    previous_expenses,
     sp,
     spreadsheet_name,
     today,
@@ -129,20 +135,53 @@ def __(
             '<div class="terminal"><div class="t-note">No expenses in the Expense Log yet.</div></div>'
         ),
     )
+    months_so_far = today.month if year == today.year else 12
+    return expenses, months_so_far, year
+
+
+@app.cell
+def __(PickList, expenses, mo, money, pf):
+    # The biggest expenses to pick one-offs from, the same list and the same
+    # browser storage key as the Yearly Overview's, so the picks made on either
+    # page apply to both. Created apart from the cell that draws it, so ticking
+    # the box doesn't reset the picks.
+    _candidates = pf.one_off_candidates(expenses)
+    one_off_picker = mo.ui.anywidget(
+        PickList(
+            options=[
+                [
+                    _row.key,
+                    f"{_row.date:%Y-%m-%d} · {_row.description} · {_row.category} · {money(_row.my_share)}",
+                ]
+                for _row in _candidates.itertuples()
+            ],
+            storage_key="findash.one-offs",
+        )
+    )
+    return (one_off_picker,)
+
+
+@app.cell
+def __(expenses, include_one_offs, one_off_picker, pd, pf, previous_expenses, sp):
+    # ── What the sections below draw: every expense when the box is ticked,
+    # otherwise without the ones marked as one-offs ──────────────────────────
+    everyday, one_offs = pf.split_marked(expenses, one_off_picker.value["selected"])
+    if include_one_offs.value:
+        everyday = expenses
     # Repeating charges are looked for over last year too, when it can be read
     history = (
-        expenses
+        everyday
         if previous_expenses is None
-        else pd.concat([sp.merged(previous_expenses), expenses], ignore_index=True)
+        else pd.concat([sp.merged(previous_expenses), everyday], ignore_index=True)
     )
-    months_so_far = today.month if year == today.year else 12
-    return expenses, history, months_so_far, year
+    return everyday, history, one_offs
 
 
 @app.cell
 def __(
-    expenses,
+    everyday,
     html,
+    include_one_offs,
     kpi_row,
     kpi_tile,
     months_so_far,
@@ -154,20 +193,20 @@ def __(
     year,
 ):
     # ── Header and headline figures ─────────────────────────────────────────
-    _spent = float(expenses["my_share"].sum())
-    _shared = sp.shared_vs_solo(expenses)
-    _top = sp.concentration(expenses, n=5)
+    _spent = float(everyday["my_share"].sum())
+    _shared = sp.shared_vs_solo(everyday)
+    _top = sp.concentration(everyday, n=5)
     mo.Html(f"""
     <div class="terminal">
       <div class="t-header">
         <div>
           <div class="t-title">⬡ Spending</div>
-          <div class="t-subtitle">{year} · your share · every expense counted, one-offs included</div>
+          <div class="t-subtitle">{year} · your share · one-offs {'counted' if include_one_offs.value else 'left out'}</div>
         </div>
         <div>{reload}</div>
       </div>
       {kpi_row("Year to date", [
-          kpi_tile("Spent", _spent, f"{len(expenses):,} expenses", "amb"),
+          kpi_tile("Spent", _spent, f"{len(everyday):,} expenses", "amb"),
           kpi_tile("Per month", _spent / months_so_far, f"over {months_so_far} month{'' if months_so_far == 1 else 's'}", "amb"),
           stat_tile("Shared with someone", f"{_shared['shared_pct']:.0f}%", f"{money(_shared['shared_total'])} of spending · {_shared['shared_count']:,} expenses"),
           stat_tile("Top 5 merchants", f"{_top['pct']:.0f}%", f"{money(_top['top_total'])} of spending"),
@@ -177,24 +216,39 @@ def __(
 
 
 @app.cell
-def __(PALETTE, expenses, mo, money, sp, stacked_bars_svg):
-    # ── 1. The weekly pace ──────────────────────────────────────────────────
-    _weekly = sp.weekly_spend(expenses, weeks=26)
-    _labels = [f"{d:%b} {d.day}" for d in _weekly["week"]]
-    _average = _weekly["total"].mean()
+def __(include_one_offs, mo, one_off_picker):
+    mo.stop(not one_off_picker.value["options"])
     mo.Html(f"""
-    <div class="terminal">
-      <div class="t-section">1 · Spending by week (last {len(_weekly)} weeks, Monday starts)</div>
-      <div class="t-chart">{stacked_bars_svg(_labels, {"Spent": list(_weekly["total"])}, PALETTE[:1], line=[_average] * len(_labels), line_color="#8a93a6")}</div>
-      <div class="t-note">The grey line is the weekly average, {money(_average)}.</div>
+    <div class="t-controls">
+      <div style="flex: 1; min-width: 0;">
+        <div>{include_one_offs}</div>
+        <span class="t-control-label">Mark specific expenses as one-offs, to leave them out of the page (picks are shared with the Yearly Overview)</span>
+        <div style="{'opacity: 0.35; pointer-events: none;' if include_one_offs.value else ''}">{one_off_picker}</div>
+      </div>
     </div>""")
     return
 
 
 @app.cell
-def __(expenses, fold, html, mo, money, sp, table):
+def __(PALETTE, everyday, mo, money, sp, stacked_bars_svg):
+    # ── 1. The weekly pace ──────────────────────────────────────────────────
+    _weekly = sp.weekly_spend(everyday, weeks=26)
+    _labels = [f"{d:%b} {d.day}" for d in _weekly["week"]]
+    # The median week, not the average: one big week would drag an average up
+    _typical = _weekly["total"].median()
+    mo.Html(f"""
+    <div class="terminal">
+      <div class="t-section">1 · Spending by week (last {len(_weekly)} weeks, Monday starts)</div>
+      <div class="t-chart">{stacked_bars_svg(_labels, {"Spent": list(_weekly["total"])}, PALETTE[:1], line=[_typical] * len(_labels), line_color="#8a93a6")}</div>
+      <div class="t-note">The grey line is the typical (median) week, {money(_typical)}. A scale that a few huge weeks would stretch is capped, and those bars show their full size.</div>
+    </div>""")
+    return
+
+
+@app.cell
+def __(everyday, fold, html, mo, money, sp, table):
     # ── 2. Merchants ────────────────────────────────────────────────────────
-    _merchants = sp.merchant_totals(expenses, n=25)
+    _merchants = sp.merchant_totals(everyday, n=25)
     _rows = [
         [
             (html.escape(r["description"]), "tk"),
@@ -242,55 +296,148 @@ def __(fold, history, html, mo, money, sp, table):
 
 
 @app.cell
-def __(expenses, fold, html, mo, money, sp, table):
-    # ── 4. The biggest purchases ────────────────────────────────────────────
-    _biggest = sp.biggest_expenses(expenses, n=15)
-    _rows = [
-        [
-            (f"{r['date']:%b %-d}", ""),
-            (html.escape(r["description"]), "tk"),
-            (html.escape(r["category"]), ""),
-            (money(r["my_share"]), ""),
-        ]
-        for r in _biggest.to_dict("records")
-    ]
-    mo.Html(f"""
-    <div class="terminal">
-      <div class="t-section">4 · Biggest purchases</div>
-      {fold(f"{len(_rows)} expenses", f"{money(_biggest['my_share'].sum())} in total", table(["Date", "Description", "Category", "Your share"], _rows))}
-    </div>""")
-    return
-
-
-@app.cell
-def __(expenses, fold, html, mo, money, query, sp, table):
-    # ── 5. Search every expense ─────────────────────────────────────────────
-    _found = sp.search(expenses, query.value)
+def __(fold, html, include_one_offs, mo, money, one_offs, table):
+    # ── The expenses marked as one-offs ─────────────────────────────────────
+    mo.stop(one_offs.empty)
     _rows = [
         [
             (f"{r['date']:%b %-d, %Y}", ""),
             (html.escape(r["description"]), "tk"),
             (html.escape(r["category"]), ""),
-            (money(r["my_share"]), ""),
+            (money(r["my_share"]), "neg" if r["my_share"] > 0 else "pos"),
         ]
-        for r in _found.to_dict("records")
+        for r in one_offs.sort_values("date").to_dict("records")
     ]
-    _result = (
-        fold(
-            f"{len(_rows)} matches",
-            f"{money(_found['my_share'].sum())} in total",
-            table(["Date", "Description", "Category", "Your share"], _rows),
-        )
-        if _rows
-        else '<div class="t-note">'
-        + ("No match." if query.value.strip() else "Type to look an expense up.")
-        + "</div>"
-    )
     mo.Html(f"""
     <div class="terminal">
-      <div class="t-section">5 · Find an expense</div>
-      <div class="t-controls"><div>{query}</div></div>
-      {_result}
+      <div class="t-section">One-offs {"counted in" if include_one_offs.value else "left out of"} this page ({len(one_offs)})</div>
+      {fold(f"{len(_rows)} expenses", f"{money(one_offs['my_share'].sum())} net", table(["Date", "Description", "Category", "Your share"], _rows))}
+    </div>""")
+    return
+
+
+@app.cell
+def __(expenses, mo, pd, pf, workbook):
+    # ── 4. Browse the expenses: filter by group and sub-category, search, sort ─
+    # Groups come from the Monthly Expenses tab; without it, only sub-categories
+    try:
+        _budgets = pf.parse_category_budgets(workbook[pf.MONTHLY_EXPENSES_TAB])
+    except Exception:
+        _budgets = pd.DataFrame(columns=["category", "group", "monthly_budget"])
+    grouped = pf.with_groups(expenses, _budgets)
+    ALL = "All"
+    _order = list(dict.fromkeys(_budgets["group"])) + [pf.OTHER_GROUP]
+    _present = set(grouped["group"])
+    group_pick = mo.ui.dropdown(
+        options=[ALL] + [g for g in _order if g in _present], value=ALL
+    )
+    sort_pick = mo.ui.dropdown(
+        options=["Biggest first", "Newest first"], value="Biggest first"
+    )
+    limit_pick = mo.ui.dropdown(
+        options={"Top 25": 25, "Top 100": 100, "Top 500": 500}, value="Top 25"
+    )
+    return ALL, group_pick, grouped, limit_pick, sort_pick
+
+
+@app.cell
+def __(ALL, group_pick, grouped, mo):
+    # The sub-categories of the chosen group, biggest spend first. Made apart
+    # from the results so changing the search doesn't reset it.
+    _in_group = (
+        grouped
+        if group_pick.value == ALL
+        else grouped[grouped["group"] == group_pick.value]
+    )
+    category_pick = mo.ui.dropdown(
+        options=[ALL]
+        + list(
+            _in_group.groupby("category")["my_share"]
+            .sum()
+            .sort_values(ascending=False)
+            .index
+        ),
+        value=ALL,
+    )
+    return (category_pick,)
+
+
+@app.cell
+def __(
+    ALL,
+    category_pick,
+    fold,
+    group_pick,
+    grouped,
+    html,
+    limit_pick,
+    mo,
+    money,
+    one_offs,
+    query,
+    sort_pick,
+    sp,
+    table,
+):
+    if category_pick.value != ALL:
+        _categories = [category_pick.value]
+    elif group_pick.value != ALL:
+        _categories = list(
+            grouped.loc[grouped["group"] == group_pick.value, "category"].unique()
+        )
+    else:
+        _categories = None
+    _shown, _count, _total = sp.browse(
+        grouped,
+        categories=_categories,
+        query=query.value,
+        newest_first=sort_pick.value == "Newest first",
+        limit=limit_pick.value,
+    )
+    _marked = set(one_offs["key"])
+    _rows = [
+        [
+            (f"{r['date']:%b %-d, %Y}", ""),
+            (
+                html.escape(r["description"])
+                + (
+                    ' <span class="t-kpi-sub">one-off</span>'
+                    if r["key"] in _marked
+                    else ""
+                ),
+                "tk",
+            ),
+            (html.escape(r["category"]), ""),
+            (money(r["my_share"]), "neg" if r["my_share"] < 0 else ""),
+        ]
+        for r in _shown.to_dict("records")
+    ]
+    _filtered = bool(query.value.strip()) or _categories is not None
+    _what = "matches" if _filtered else "expenses"
+    _body = (
+        table(["Date", "Description", "Category", "Your share"], _rows)
+        if _rows
+        else '<div class="t-note">No expense matches.</div>'
+    )
+    # Open, unlike the other folds: this is what you came here to read
+    _fold = fold(
+        f"{_count:,} {_what}"
+        + (f", showing {len(_rows):,}" if _count > len(_rows) else ""),
+        f"{money(_total)} in total",
+        _body,
+    ).replace("<details", "<details open", 1)
+    mo.Html(f"""
+    <div class="terminal">
+      <div class="t-section">4 · Browse expenses</div>
+      <div class="t-controls">
+        <div><span class="t-control-label">Group</span>{group_pick}</div>
+        <div><span class="t-control-label">Sub-category</span>{category_pick}</div>
+        <div><span class="t-control-label">Sort</span>{sort_pick}</div>
+        <div><span class="t-control-label">Show</span>{limit_pick}</div>
+        <div style="flex: 1 1 18rem;"><span class="t-control-label">Search</span>{query}</div>
+      </div>
+      {_fold}
+      <div class="t-note">Every expense in the Expense Log, including any marked as one-offs (tagged). Your share of shared bills, the two halves added up.</div>
     </div>""")
     return
 

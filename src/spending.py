@@ -129,30 +129,39 @@ def shared_vs_solo(merged_expenses: pd.DataFrame) -> dict:
     }
 
 
-def biggest_expenses(merged_expenses: pd.DataFrame, n: int = 10) -> pd.DataFrame:
-    """The n largest purchases (positive shares), biggest first."""
-    columns = ["date", "description", "category", "my_share"]
-    spend = merged_expenses[merged_expenses["my_share"] > 0]
-    return (
-        spend.sort_values("my_share", ascending=False, kind="stable")
-        .head(n)
-        .reset_index(drop=True)[columns]
-    )
-
-
-def search(merged_expenses: pd.DataFrame, query: str, limit: int = 200) -> pd.DataFrame:
-    """Expenses whose description or category contains the query (case
-    ignored), newest first, at most `limit`."""
+def browse(
+    merged_expenses: pd.DataFrame,
+    categories=None,
+    query: str = "",
+    newest_first: bool = False,
+    limit: int = 25,
+) -> tuple[pd.DataFrame, int, float]:
+    """Expenses to look through: those in `categories` (any when None) whose
+    description or category contains the query (case ignored). Returns
+    (the first `limit` rows, how many matched, their total share): biggest
+    share first, refunds last, or newest first. A limit of None is every row.
+    Columns: key, date, description, category, my_share, shared."""
+    found = merged_expenses
+    if categories is not None:
+        found = found[found["category"].isin(set(categories))]
     query = query.strip().casefold()
-    if not query:
-        return merged_expenses.iloc[0:0]
-    text = (
-        merged_expenses["description"].astype(str)
-        + " "
-        + merged_expenses["category"].astype(str)
-    ).str.casefold()
-    found = merged_expenses[text.str.contains(query, regex=False)]
-    return found.sort_values("date", ascending=False, kind="stable").head(limit)
+    if query:
+        text = (
+            found["description"].astype(str) + " " + found["category"].astype(str)
+        ).str.casefold()
+        found = found[text.str.contains(query, regex=False)]
+    columns = ["key", "date", "description", "category", "my_share", "shared"]
+    found = (
+        found.sort_values("date", ascending=False, kind="stable")
+        if newest_first
+        else found.sort_values("my_share", ascending=False, kind="stable")
+    )
+    shown = found if limit is None else found.head(limit)
+    return (
+        shown[columns].reset_index(drop=True),
+        len(found),
+        float(found["my_share"].sum()),
+    )
 
 
 def _price_tiers(amounts: list, tolerance: float) -> int:
