@@ -64,7 +64,10 @@ def __(mo):
     reload = mo.ui.button(
         label="↻ Reload from Sheets", value=0, on_click=lambda n: n + 1
     )
-    query = mo.ui.text(placeholder="Search description or category", debounce=300)
+    # Full width, or the narrow default box cuts the placeholder off
+    query = mo.ui.text(
+        placeholder="Search description or category", debounce=300, full_width=True
+    )
     return query, reload
 
 
@@ -289,7 +292,7 @@ def __(expenses, fold, html, mo, money, query, sp, table):
     mo.Html(f"""
     <div class="terminal">
       <div class="t-section">5 · Find an expense</div>
-      <div class="t-controls"><div>{query}</div></div>
+      <div class="t-controls"><div style="flex: 1 1 22rem;">{query}</div></div>
       {_result}
     </div>""")
     return
