@@ -104,6 +104,11 @@ class TestDashboardReadsIt:
         assert net_worth[pf.NET_WORTH].iloc[-1] > net_worth[pf.NET_WORTH].iloc[0] > 0
         assert items["take_home"][0] > 0 and "take_home_savings" in items
 
+    def test_savings_log_is_filled(self, calc):
+        log = pf.parse_savings_log(self.matrix(calc, bt.SAVINGS_LOG))
+        assert set(log) == {"dividends", "interest", "stock_gain"}
+        assert log["dividends"] > 0 and log["interest"] > 0
+
     def test_every_account_row_reconciles_with_its_holdings(self, calc):
         today = pd.Timestamp(TODAY)
         months = pf.months_of(2026, today)
@@ -159,3 +164,18 @@ class TestStoredResults:
         path, _ = saved
         formulas = openpyxl.load_workbook(path)
         assert formulas[bt.BUDGET]["D5"].value == "=Income!D5+Income!I5"
+
+
+class TestPriorYear:
+    def test_file_name_swaps_the_year(self):
+        assert dd.prior_year_path("Demo Budget - 2026.xlsx", 2026, 2025) == (
+            "Demo Budget - 2025.xlsx"
+        )
+        with pytest.raises(SystemExit):
+            dd.prior_year_path("Demo.xlsx", 2026, 2025)
+
+    def test_earlier_year_is_a_full_year_of_expenses(self):
+        wb = dd.build_demo_workbook(datetime.date(2025, 12, 31), seed=8, year=2025)
+        dates = [r[0] for r in _rows(wb[bt.EXPENSE_LOG])]
+        assert {d.year for d in dates} == {2025}
+        assert {d.month for d in dates} == set(range(1, 13))
