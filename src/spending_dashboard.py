@@ -241,7 +241,6 @@ def __(PALETTE, everyday, mo, money, sp, stacked_bars_svg):
     <div class="terminal">
       <div class="t-section">1 · Spending by week (last {len(_weekly)} weeks, Monday starts)</div>
       <div class="t-chart">{stacked_bars_svg(_labels, {"Spent": list(_weekly["total"])}, PALETTE[:1], line=[_typical] * len(_labels), line_color="#8a93a6")}</div>
-      <div class="t-note">The grey line is the typical (median) week, {money(_typical)}. A scale that a few huge weeks would stretch is capped, and those bars show their full size.</div>
     </div>""")
     return
 
@@ -291,7 +290,6 @@ def __(fold, history, html, mo, money, sp, table):
     <div class="terminal">
       <div class="t-section">3 · Repeating charges and subscriptions</div>
       {fold(f"{len(_rows)} found", f"{money(_recurring['monthly'].sum())} a month, {money(_recurring['monthly'].sum() * 12)} a year", _body)}
-      <div class="t-note">A merchant charging about the same amount every month, quarter or year (one price change allowed). Worth a look for anything you no longer use.</div>
     </div>""")
     return
 
@@ -383,7 +381,6 @@ def __(
     everyday,
     fold,
     html,
-    include_one_offs,
     lines_svg,
     legend,
     mo,
@@ -477,26 +474,14 @@ def __(
         if _prior is not None and len(_movers)
         else " · ".join(f"{y}: {money(sum(_all[y]['my_share']))}" for y in _years)
     )
-    _oneoffs = (
-        f"{year} counts its one-offs (untick the box above to leave out the ones you picked)"
-        if include_one_offs.value
-        else f"{year} leaves out the expenses you marked as one-offs"
-    )
-    _partial = (
-        f"{year} is year to date ({months_so_far} month{'' if months_so_far == 1 else 's'})"
-        if months_so_far < 12
-        else ""
-    )
     mo.Html(f"""
     <div class="terminal">
       <div class="t-section">4 · Across the years</div>
       <div class="t-controls"><div><span class="t-control-label">Show</span>{trend_scope}</div></div>
       {legend([str(y) for y in _years], _colors)}
       <div class="t-chart">{_chart}</div>
-      <div class="t-note">Your share per month, one line per year (earlier years dashed).{' ' + _partial + '.' if _partial else ''} Earlier years' sub-categories are grouped by this year's Monthly Expenses tab, and every expense of theirs counts, since the picks are of this year's expenses. {_oneoffs}.</div>
       <div class="t-controls"><div><span class="t-control-label">Table</span>{across_level}</div><div><span class="t-control-label">Show</span>{across_min}</div></div>
       {fold(f"{len(_rows)} rows", _headline, table(_heads, _rows))}
-      <div class="t-note">Change is {_ytd} against the same months of {_prior if _prior is not None else 'the year before'}; red is spending up. The filter hides rows that moved less than it says.</div>
     </div>""")
     return
 
@@ -640,7 +625,6 @@ def __(
         <div style="flex: 1 1 18rem;"><span class="t-control-label">Search</span>{query}</div>
       </div>
       {_fold}
-      <div class="t-note">Every expense in the chosen year's Expense Log, including any marked as one-offs (tagged). Your share of shared bills, the two halves added up.</div>
     </div>""")
     return
 

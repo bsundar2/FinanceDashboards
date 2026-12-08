@@ -383,7 +383,6 @@ def __(PALETTE, ShareBar, by_group, mo, money, month_labels, stacked_bars_svg):
       <div class="t-section">1 · Spending by month (your share)</div>
       <div class="t-chart">{group_bar}</div>
       <div class="t-chart">{_chart}</div>
-      <div class="t-note">Click a group, in the bar or its chip, to see its sub-categories; click it again to close them.</div>
     </div>""")
     return (group_bar,)
 
@@ -611,9 +610,6 @@ def __(
           {fold(f"{len(one_offs)} expenses", f"{money(one_offs['my_share'].sum())} net", table(["Date", "Description", "Category", "Your share"], _one_off_rows))}
         </div>
       </div>
-      <div class="t-note">Spent includes one-offs, whether or not the box is ticked. Budget to date is each category's monthly budget from the Monthly
-      Expenses tab times the months elapsed, with the current month prorated by day; the sheet's Variance column
-      compares against the whole year's budget instead. Bills dated after today aren't counted yet.</div>
     </div>""")
     return
 
@@ -675,9 +671,6 @@ def __(
     <div class="terminal">
       <div class="t-section">Where spending moved</div>
       {"".join(_blocks)}
-      <div class="t-note">Your share of each sub-category, one-offs {"counted" if include_one_offs.value else "left out"}, red where spending rose. The month
-      comparison uses the last complete month; a sub-category with no spending in the earlier months shows as new.
-      Last year comes from the previous year's budget sheet (its name with the year changed), shown when it can be read.</div>
     </div>""")
     return
 
@@ -785,9 +778,7 @@ def __(
         for m, r in zip(changes.index, changes.itertuples())
     ]
     _borrowed_note = "".join(
-        f"""<div class="t-note">† {m.strftime("%b")}: your debt rose by {money(amount)}, new borrowing.
-        If it paid for something, like a home, that asset's value is in "Market &amp; other" the same
-        month, so that figure isn't a market gain.</div>"""
+        f"""<div class="t-note">† {m.strftime("%b")}: your debt rose by {money(amount)}, new borrowing.</div>"""
         for m, amount in _borrowed.items()
     )
     mo.Html(f"""
@@ -799,9 +790,6 @@ def __(
       {legend(["You put in", "Debt change", "401(k) + match (even split)", "Market & other", "Total change"], _change_colors + ["#e8edf5"])}
       <div class="t-chart">{_change_chart}</div>
       {fold(f"{len(changes)} months", f"{money(changes['change'].sum(), signed=True)} change", table(["Month", "Change", "You put in", "Debt change", "401(k) + match", "Market & other"], _rows), "pos" if changes["change"].sum() >= 0 else "neg")}
-      <div class="t-note">Starts in Feb, since January is the opening balance. Debt change: positive is paid down,
-      negative is new borrowing. The 401(k) and match are spread evenly, as only a yearly figure is available.
-      Market &amp; other is everything else, including home value and leftover cash. The current month isn't final.</div>
       {_borrowed_note}
     </div>""")
     return
@@ -862,7 +850,6 @@ def __(
       ])}
       <div class="t-controls"><div><span class="t-control-label">Months of spending to keep in cash</span>{emergency_months}</div></div>
       {fold(f"{len(_rows)} groups", f"{money(_assets)} in assets", table(["Where it sits", "How liquid", "Balance", "Share of assets", "Months of spending"], _rows))}
-      <div class="t-note">Spending is the average of the complete months so far, one-offs {"counted, so a down payment shortens your runway" if include_one_offs.value else "left out, so a down payment doesn't shrink your runway"}. Real Estate is the sheet's subtotal, net of the mortgage where the sheet subtracts it there.</div>
     </div>""")
     return
 
@@ -927,9 +914,6 @@ def __(
       {legend([html.escape(n) for n in _names], _colors)}
       <div class="t-chart">{stacked_bars_svg(month_labels, {html.escape(n): list(_by_month[n]) for n in _names}, _colors, line=list(_by_month.sum(axis=1)))}</div>
       {fold(f"{len(_payer_rows)} biggest payers", f"{money(_payers['total'].sum())}", table(["Security", "Received", "Payments"], _payer_rows), "pos")}
-      <div class="t-note">Wells Fargo and Fidelity dividends the pipeline has recorded; the ledger only grows from when it
-      started, so a yearly pace over less than a year of history is an estimate. Securities are shown by ticker where the
-      ledger has one.</div>
     </div>""")
     return
 
