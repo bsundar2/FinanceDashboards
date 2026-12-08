@@ -65,3 +65,8 @@ class TestLines:
     def test_no_outlier_is_drawn_as_before(self):
         svg = ui.lines_svg(LABELS, {"a": [1, 2, 3, 2, 1, 2, 3, 2]}, ["#f00"])
         assert "capped" not in svg and 'r="6"' not in svg
+
+
+def test_lines_svg_skips_months_without_data():
+    svg = ui.lines_svg(["a", "b", "c"], {"x": [1.0, None, float("nan")]}, ["#f00"])
+    assert svg.count("<circle") == 1

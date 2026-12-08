@@ -234,3 +234,34 @@ class TestRecurring:
 
     def test_empty(self):
         assert sp.recurring_charges(sp.merged(_expenses([]))).empty
+
+
+class TestYearly:
+    def _frames(self):
+        a = _expenses(
+            [
+                ("2025-01-10", "A", 10, "1", "self"),
+                ("2025-01-20", "B", 5, "2", "self"),
+                ("2025-03-02", "C", 7, "3", "self"),
+            ]
+        ).assign(group="Home")
+        b = _expenses(
+            [("2026-01-10", "A", 20, "4", "self"), ("2026-02-03", "D", 30, "5", "self")]
+        ).assign(group="Fun")
+        return {2025: a, 2026: b}
+
+    def test_monthly_by_year_has_every_month_and_stops_the_current_year(self):
+        out = sp.monthly_by_year(self._frames(), months_so_far=2, current_year=2026)
+        assert list(out.index) == list(range(1, 13))
+        assert (
+            out.loc[1, 2025] == 15 and out.loc[2, 2025] == 0 and out.loc[3, 2025] == 7
+        )
+        assert out.loc[2, 2026] == 30
+        assert pd.isna(out.loc[3, 2026])  # not happened yet, not zero
+        assert out.loc[12, 2025] == 0  # a past year's empty month is zero
+
+    def test_yearly_by_group_fills_zeros_and_sorts_by_total(self):
+        out = sp.yearly_by_group(self._frames())
+        assert list(out.index) == ["Fun", "Home"]  # 50 vs 22
+        assert out.loc["Fun", 2025] == 0 and out.loc["Home", 2026] == 0
+        assert out.loc["Home", 2025] == 22

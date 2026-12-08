@@ -20,6 +20,8 @@ def __():
         fold,
         kpi_row,
         kpi_tile,
+        legend,
+        lines_svg,
         money,
         stacked_bars_svg,
         stat_tile,
@@ -36,6 +38,8 @@ def __():
         html,
         kpi_row,
         kpi_tile,
+        legend,
+        lines_svg,
         mo,
         money,
         nav_html,
@@ -91,18 +95,19 @@ def __(pd, pf, reload):
 
 
 @app.cell
-def __(load_error, pf, reload, spreadsheet_name, today):
-    # ── Last year's log, for repeating charges that started before January:
-    # optional, the page just uses this year when the sheet can't be read ────
+def __(load_error, pf, reload, sp, spreadsheet_name, today):
+    # ── Earlier years' logs, each from its own budget sheet ("Budget - 2025"):
+    # last year by default, HISTORY_YEARS for more. Optional: a year whose
+    # sheet can't be read is just left out ─────────────────────────────────
     reload.value
-    previous_expenses = (
-        None
-        if load_error
-        else pf.load_previous_year_expenses(
-            spreadsheet_name, pf.budget_year(spreadsheet_name, today), today
-        )
-    )
-    return (previous_expenses,)
+    past_years = {}
+    if not load_error:
+        _budget_year = pf.budget_year(spreadsheet_name, today)
+        for _y in pf.history_years(_budget_year):
+            _log = pf.load_year_expenses(spreadsheet_name, _budget_year, _y)
+            if _log is not None and len(_log):
+                past_years[_y] = sp.merged(_log)
+    return (past_years,)
 
 
 @app.cell
@@ -162,18 +167,14 @@ def __(PickList, expenses, mo, money, pf):
 
 
 @app.cell
-def __(expenses, include_one_offs, one_off_picker, pd, pf, previous_expenses, sp):
+def __(expenses, include_one_offs, one_off_picker, pd, pf, past_years):
     # ── What the sections below draw: every expense when the box is ticked,
     # otherwise without the ones marked as one-offs ──────────────────────────
     everyday, one_offs = pf.split_marked(expenses, one_off_picker.value["selected"])
     if include_one_offs.value:
         everyday = expenses
-    # Repeating charges are looked for over last year too, when it can be read
-    history = (
-        everyday
-        if previous_expenses is None
-        else pd.concat([sp.merged(previous_expenses), everyday], ignore_index=True)
-    )
+    # Repeating charges are looked for over the earlier years too
+    history = pd.concat([*past_years.values(), everyday], ignore_index=True)
     return everyday, history, one_offs
 
 
@@ -317,16 +318,152 @@ def __(fold, html, include_one_offs, mo, money, one_offs, table):
 
 
 @app.cell
-def __(expenses, mo, pd, pf, workbook):
-    # ── 4. Browse the expenses: filter by group and sub-category, search, sort ─
-    # Groups come from the Monthly Expenses tab; without it, only sub-categories
+def __(pd, pf, workbook):
+    # Each sub-category's group, from the Monthly Expenses tab; without it
+    # everything is one "Other" group. Earlier years use this year's groups.
     try:
-        _budgets = pf.parse_category_budgets(workbook[pf.MONTHLY_EXPENSES_TAB])
+        budgets = pf.parse_category_budgets(workbook[pf.MONTHLY_EXPENSES_TAB])
     except Exception:
-        _budgets = pd.DataFrame(columns=["category", "group", "monthly_budget"])
-    grouped = pf.with_groups(expenses, _budgets)
+        budgets = pd.DataFrame(columns=["category", "group", "monthly_budget"])
+    return (budgets,)
+
+
+@app.cell
+def __(budgets, everyday, mo, past_years, pd, pf):
+    # What the trend chart can be narrowed to: all spending, a group or a
+    # sub-category, from this year and the earlier ones
+    mo.stop(not past_years)
+    _all = pd.concat([everyday, *past_years.values()], ignore_index=True)
+    _grouped = pf.with_groups(_all, budgets)
+    _spend = _grouped.groupby("group")["my_share"].sum().sort_values(ascending=False)
+    _options = {"All spending": "all"}
+    _options.update({f"Group · {g}": f"g:{g}" for g in _spend.index})
+    _options.update(
+        {
+            f"Sub-category · {c}": f"c:{c}"
+            for c in _grouped.groupby("category")["my_share"]
+            .sum()
+            .sort_values(ascending=False)
+            .index
+        }
+    )
+    trend_scope = mo.ui.dropdown(options=_options, value="All spending")
+    return (trend_scope,)
+
+
+@app.cell
+def __(
+    PALETTE,
+    budgets,
+    everyday,
+    fold,
+    html,
+    lines_svg,
+    legend,
+    mo,
+    money,
+    months_so_far,
+    past_years,
+    pf,
+    sp,
+    table,
+    trend_scope,
+    year,
+):
+    # ── 4. Across the years ─────────────────────────────────────────────────
+    mo.stop(not past_years)
+    _kind, _, _name = trend_scope.value.partition(":")
+
+    def _scoped(frame):
+        _g = pf.with_groups(frame, budgets)
+        if _kind == "g":
+            _g = _g[_g["group"] == _name]
+        elif _kind == "c":
+            _g = _g[_g["category"] == _name]
+        return _g
+
+    _frames = {y: _scoped(f) for y, f in past_years.items()}
+    _frames[year] = _scoped(everyday)
+    _monthly = sp.monthly_by_year(_frames, months_so_far, year)
+    _years = list(_monthly.columns)
+    _colors = PALETTE[: len(_years)]
+    _labels = [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec",
+    ]
+    _chart = lines_svg(
+        _labels,
+        {str(y): list(_monthly[y]) for y in _years},
+        _colors,
+        dashed=tuple(str(y) for y in _years if y != year),
+    )
+    # Totals per group and year (the whole picture, whatever the scope)
+    _by_group = sp.yearly_by_group(
+        {
+            **{y: pf.with_groups(f, budgets) for y, f in past_years.items()},
+            year: pf.with_groups(everyday, budgets),
+        }
+    )
+    _rows = [
+        [(html.escape(str(g)), "tk")]
+        + [(money(_by_group.loc[g, y]), "") for y in _years]
+        for g in _by_group.index
+    ]
+    _rows.append([("Total", "tk")] + [(money(_by_group[y].sum()), "") for y in _years])
+    _partial = (
+        f"{year} is year to date ({months_so_far} month{'' if months_so_far == 1 else 's'})"
+        if months_so_far < 12
+        else ""
+    )
+    mo.Html(f"""
+    <div class="terminal">
+      <div class="t-section">4 · Across the years</div>
+      <div class="t-controls"><div><span class="t-control-label">Show</span>{trend_scope}</div></div>
+      {legend([str(y) for y in _years], _colors)}
+      <div class="t-chart">{_chart}</div>
+      <div class="t-note">Your share per month, one line per year (earlier years dashed).{' ' + _partial + '.' if _partial else ''} Earlier years' sub-categories are grouped by this year's Monthly Expenses tab, and every expense of theirs counts, one-offs included.</div>
+      {fold(f"{len(_rows) - 1} groups", " · ".join(f"{y}: {money(_by_group[y].sum())}" for y in _years), table(["Group"] + [str(y) for y in _years], _rows))}
+    </div>""")
+    return
+
+
+@app.cell
+def __(budgets, expenses, mo, past_years, pd, pf, year):
+    # ── 5. Browse the expenses: pick a year, filter by group and sub-category,
+    # search, sort ─────────────────────────────────────────────────────────
     ALL = "All"
-    _order = list(dict.fromkeys(_budgets["group"])) + [pf.OTHER_GROUP]
+    ALL_YEARS = "All years"
+    _frames = [expenses.assign(year=year)] + [
+        f.assign(year=y) for y, f in past_years.items()
+    ]
+    all_expenses = pf.with_groups(pd.concat(_frames, ignore_index=True), budgets)
+    year_pick = mo.ui.dropdown(
+        options=[str(year)]
+        + [str(y) for y in sorted(past_years, reverse=True)]
+        + ([ALL_YEARS] if past_years else []),
+        value=str(year),
+    )
+    return ALL, ALL_YEARS, all_expenses, year_pick
+
+
+@app.cell
+def __(ALL, ALL_YEARS, all_expenses, budgets, mo, pf, year_pick):
+    grouped = (
+        all_expenses
+        if year_pick.value == ALL_YEARS
+        else all_expenses[all_expenses["year"] == int(year_pick.value)]
+    )
+    _order = list(dict.fromkeys(budgets["group"])) + [pf.OTHER_GROUP]
     _present = set(grouped["group"])
     group_pick = mo.ui.dropdown(
         options=[ALL] + [g for g in _order if g in _present], value=ALL
@@ -337,7 +474,7 @@ def __(expenses, mo, pd, pf, workbook):
     limit_pick = mo.ui.dropdown(
         options={"Top 25": 25, "Top 100": 100, "Top 500": 500}, value="Top 25"
     )
-    return ALL, group_pick, grouped, limit_pick, sort_pick
+    return group_pick, grouped, limit_pick, sort_pick
 
 
 @app.cell
@@ -378,6 +515,7 @@ def __(
     sort_pick,
     sp,
     table,
+    year_pick,
 ):
     if category_pick.value != ALL:
         _categories = [category_pick.value]
@@ -428,8 +566,9 @@ def __(
     ).replace("<details", "<details open", 1)
     mo.Html(f"""
     <div class="terminal">
-      <div class="t-section">4 · Browse expenses</div>
+      <div class="t-section">5 · Browse expenses</div>
       <div class="t-controls">
+        <div><span class="t-control-label">Year</span>{year_pick}</div>
         <div><span class="t-control-label">Group</span>{group_pick}</div>
         <div><span class="t-control-label">Sub-category</span>{category_pick}</div>
         <div><span class="t-control-label">Sort</span>{sort_pick}</div>
@@ -437,7 +576,7 @@ def __(
         <div style="flex: 1 1 18rem;"><span class="t-control-label">Search</span>{query}</div>
       </div>
       {_fold}
-      <div class="t-note">Every expense in the Expense Log, including any marked as one-offs (tagged). Your share of shared bills, the two halves added up.</div>
+      <div class="t-note">Every expense in the chosen year's Expense Log, including any marked as one-offs (tagged). Your share of shared bills, the two halves added up.</div>
     </div>""")
     return
 
