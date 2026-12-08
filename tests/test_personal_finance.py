@@ -151,6 +151,18 @@ class TestParseExpenseLog:
     def test_share_is_my_owed(self, expenses):
         assert list(expenses["my_share"]) == [50, 40, 9000, -10, 60]
 
+    def test_split_type_is_kept_and_optional(self, expenses):
+        assert list(expenses["split_type"]) == [
+            "partner",
+            "self",
+            "self",
+            "partner",
+            "self",
+        ]
+        without = [row[:5] + row[6:] for row in EXPENSE_LOG[:2]]
+        out = pf.parse_expense_log(without, 2026, TODAY)
+        assert out["split_type"].tolist() == [""]
+
     def test_parses_text_dates_too(self):
         values = [
             EXPENSE_LOG[0],
@@ -1097,3 +1109,270 @@ class TestLoadProjectedDividends:
     def test_missing_tab_or_empty_cell_is_none(self, monkeypatch):
         assert self._load(monkeypatch, {}) is None
         assert self._load(monkeypatch, {"Stocks": [[], [], ["x"]]}) is None
+
+
+class TestDiversification:
+    @pytest.fixture
+    def inputs(self):
+        return (
+            pf.parse_net_worth(OLD_NET_WORTH, MONTHS),
+            pf.net_worth_accounts(OLD_NET_WORTH, MONTHS),
+        )
+
+    def test_broad_funds_by_ticker_or_name(self):
+        assert pf.is_broad_fund("vti")
+        assert pf.is_broad_fund("XYZ", "Vanguard Target Retirement 2050 Fund")
+        assert pf.is_broad_fund("XYZ", "BlackRock LifePath Index 2055 Fund")
+        assert pf.is_broad_fund("XYZ", "Zero Total Market Index")
+        assert not pf.is_broad_fund("NVDA", "Nvidia")
+        assert not pf.is_broad_fund("GLD", "SPDR Gold Trust")
+        assert not pf.is_broad_fund("BTC", "Bitcoin")
+
+    def test_parts_from_categories_and_securities(self, inputs):
+        net_worth, accounts = inputs
+        d = pf.diversification(net_worth, accounts, OLD_HOLDINGS)
+
+        # Categories 10 / 225 / 340 / 220 are close to three equal slices
+        shares = pd.Series([10, 225, 340, 220]) / 795
+        assert d["mix"] == pytest.approx(
+            (1 / (shares**2).sum() - 1) / (pf.MIX_TARGET - 1) * 100
+        )
+        # Five securities (cash and the I-Bonds row aren't), the fund held
+        # in two retirement sources counted once, 560 in all. VTI, the S&P 500
+        # and Zero Total funds are broad: 390 of 560
+        assert d["positions"] == 5
+        assert d["broad_share"] == pytest.approx(390 / 560)
+        # The biggest single holding is NVDA, 150 of 560 = 27%
+        assert d["top_holdings"][0] == ("NVDA", pytest.approx(150 / 560))
+        assert d["top"] == pytest.approx(
+            (1 - (150 / 560 - pf.TOP_OK) / (pf.TOP_BAD - pf.TOP_OK)) * 100
+        )
+        assert 0 < d["spread"] < 100
+        assert d["largest"] == ("Retirement", pytest.approx(340 / 795))
+        # No Sector Mix column, so that part drops out
+        assert d["sectors"] is None and d["sector_shares"] == []
+        w = {k: v for k, v in pf.DIVERSIFICATION_WEIGHTS.items() if d[k] is not None}
+        assert d["score"] == pytest.approx(
+            sum(w[k] * d[k] for k in w) / sum(w.values())
+        )
+
+    def test_a_broad_fund_is_not_a_concentrated_position(self):
+        values = [
+            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
+            ["", "Brokerage", "ETF", "Robinhood", 100, 100, 100],
+            ["Subtotal – Investments", "", "", "", 100, 100, 100],
+            ["NET WORTH", "", "", "", 100, 100, 100],
+        ]
+
+        def run(symbol, description):
+            holdings = pd.DataFrame(
+                {
+                    "Institution": ["Robinhood"],
+                    "Account Name": ["Individual"],
+                    "Symbol": [symbol],
+                    "Description": [description],
+                    "Shares": [1],
+                    "Market Value": [100],
+                }
+            )
+            return pf.diversification(
+                pf.parse_net_worth(
+                    values
+                    + [
+                        [f"Subtotal – {k}", "", "", "", 0, 0, 0]
+                        for k in (
+                            "Checking",
+                            "Retirement",
+                            "Real Estate",
+                            "Liabilities",
+                        )
+                    ],
+                    MONTHS,
+                ),
+                pf.net_worth_accounts(values, MONTHS),
+                holdings,
+            )
+
+        fund, stock = run("VTI", "Total Market"), run("NVDA", "Nvidia")
+        assert fund["top"] == 100 and stock["top"] == 0
+        assert fund["spread"] > stock["spread"] == 0
+
+    def test_without_holdings_spread_and_top_drop_out(self, inputs):
+        net_worth, accounts = inputs
+        d = pf.diversification(net_worth, accounts, pd.DataFrame())
+
+        assert d["spread"] is None and d["top"] is None
+        assert d["positions"] == 0
+        w = pf.DIVERSIFICATION_WEIGHTS
+        assert d["score"] == pytest.approx(d["mix"])
+
+    def test_everything_in_one_account_and_stock_scores_zero(self):
+        values = [
+            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
+            ["", "Brokerage", "Stocks", "Robinhood", 100, 100, 100],
+            ["Subtotal – Investments", "", "", "", 100, 100, 100],
+            ["Subtotal – Checking & Savings", "", "", "", 0, 0, 0],
+            ["Subtotal – Retirement", "", "", "", 0, 0, 0],
+            ["Subtotal – Real Estate", "", "", "", 0, 0, 0],
+            ["Subtotal – Liabilities", "", "", "", 0, 0, 0],
+            ["NET WORTH", "", "", "", 100, 100, 100],
+        ]
+        holdings = pd.DataFrame(
+            {
+                "Institution": ["Robinhood"],
+                "Account Name": ["Individual"],
+                "Symbol": ["NVDA"],
+                "Description": ["Nvidia"],
+                "Shares": [1],
+                "Market Value": [100],
+            }
+        )
+        d = pf.diversification(
+            pf.parse_net_worth(values, MONTHS),
+            pf.net_worth_accounts(values, MONTHS),
+            holdings,
+        )
+
+        assert d["score"] == 0
+        assert d["label"] == "Concentrated"
+
+    def test_no_assets_has_no_score(self):
+        values = [
+            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
+            ["Subtotal – Investments", "", "", "", 0, 0, 0],
+            ["Subtotal – Checking & Savings", "", "", "", 0, 0, 0],
+            ["Subtotal – Retirement", "", "", "", 0, 0, 0],
+            ["Subtotal – Real Estate", "", "", "", 0, 0, 0],
+            ["Subtotal – Liabilities", "", "", "", 0, 0, 0],
+            ["NET WORTH", "", "", "", 0, 0, 0],
+        ]
+        assert (
+            pf.diversification(
+                pf.parse_net_worth(values, MONTHS),
+                pf.net_worth_accounts(values, MONTHS),
+                pd.DataFrame(),
+            )
+            is None
+        )
+
+
+class TestSectorMix:
+    def test_parse_skips_blank_and_malformed_parts(self):
+        assert pf.parse_sector_mix("Technology:0.3|Energy:0.05") == {
+            "Technology": 0.3,
+            "Energy": 0.05,
+        }
+        assert pf.parse_sector_mix("") == {}
+        assert pf.parse_sector_mix(None) == {}
+        assert pf.parse_sector_mix("junk|Energy:x|:0.2|Utilities:0") == {}
+
+    def test_exposure_spreads_a_fund_and_leaves_out_the_unclassified(self):
+        holdings = pd.DataFrame(
+            {
+                "Symbol": ["AAA", "FUND", "COIN"],
+                "Sector Mix": ["Technology:1", "Technology:0.5|Energy:0.25", ""],
+            }
+        )
+        by_symbol = pd.Series({"AAA": 100.0, "FUND": 200.0, "COIN": 50.0})
+
+        exposure = pf.sector_exposure(by_symbol, holdings)
+
+        # The fund's last quarter has no sector
+        assert dict(exposure) == {"Technology": 200.0, "Energy": 50.0}
+
+    def test_no_column_no_exposure(self):
+        assert pf.sector_exposure(pd.Series({"AAA": 1.0}), OLD_HOLDINGS).empty
+
+
+class TestDiversificationSectors:
+    def _run(self, sector_mixes):
+        values = [
+            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
+            ["", "Brokerage", "Stocks", "Robinhood", 400, 400, 400],
+            ["Subtotal – Investments", "", "", "", 400, 400, 400],
+            ["NET WORTH", "", "", "", 400, 400, 400],
+        ] + [
+            [f"Subtotal – {k}", "", "", "", 0, 0, 0]
+            for k in ("Checking", "Retirement", "Real Estate", "Liabilities")
+        ]
+        symbols = list(sector_mixes)
+        holdings = pd.DataFrame(
+            {
+                "Institution": "Robinhood",
+                "Account Name": "Individual",
+                "Symbol": symbols,
+                "Description": [f"{s} Inc" for s in symbols],
+                "Shares": 1,
+                "Market Value": 100,
+                "Sector Mix": [sector_mixes[s] for s in symbols],
+            }
+        )
+        return pf.diversification(
+            pf.parse_net_worth(values, MONTHS),
+            pf.net_worth_accounts(values, MONTHS),
+            holdings,
+        )
+
+    def test_one_sector_scores_zero_and_four_equal_ones_three_quarters(self):
+        one = self._run({s: "Technology:1" for s in "ABCD"})
+        four = self._run(
+            {
+                "A": "Technology:1",
+                "B": "Energy:1",
+                "C": "Utilities:1",
+                "D": "Healthcare:1",
+            }
+        )
+
+        assert one["sectors"] == 0
+        # Four equal sectors, against SECTOR_TARGET of five: (4 - 1) / (5 - 1)
+        assert four["sectors"] == pytest.approx(75)
+        assert four["sector_shares"][0] == ("Technology", pytest.approx(0.25))
+        assert four["sector_coverage"] == 1
+
+    def test_left_out_when_most_securities_have_no_sectors(self):
+        d = self._run({"A": "Technology:1", "B": "", "C": "", "D": ""})
+
+        assert d["sectors"] is None
+        assert d["sector_coverage"] == pytest.approx(0.25)
+        assert d["sector_shares"] == [("Technology", 1.0)]
+        # The score is the weighted rest, with no sector part in it
+        w = {k: v for k, v in pf.DIVERSIFICATION_WEIGHTS.items() if d[k] is not None}
+        assert "sectors" not in w
+
+
+class TestHistory:
+    def test_history_years_default_is_last_year(self, monkeypatch):
+        monkeypatch.delenv("HISTORY_YEARS", raising=False)
+        assert pf.history_years(2026) == [2025]
+
+    def test_history_years_from_the_env_only_earlier_ones(self, monkeypatch):
+        monkeypatch.setenv("HISTORY_YEARS", "2025, 2023,2026,2030")
+        assert pf.history_years(2026) == [2023, 2025]
+
+    def test_load_year_expenses_reads_the_swapped_name_and_whole_year(
+        self, monkeypatch
+    ):
+        asked = []
+
+        def fake(tabs, name, optional=()):
+            asked.append(name)
+            return {
+                pf.EXPENSE_LOG_TAB: [
+                    EXPENSE_LOG[0],
+                    [_serial("2025-12-30"), 10, "Misc", "Late", "", "", "", 0, 10, -10],
+                ]
+            }
+
+        monkeypatch.setattr(pf, "read_values_from_sheets", fake)
+        df = pf.load_year_expenses("Budget - 2026", 2026, 2025)
+        assert asked == ["Budget - 2025"]
+        assert list(df["description"]) == ["Late"]  # not cut at today's date
+
+    def test_load_year_expenses_is_none_when_unreadable_or_unnamed(self, monkeypatch):
+        def boom(*a, **k):
+            raise RuntimeError("no such sheet")
+
+        monkeypatch.setattr(pf, "read_values_from_sheets", boom)
+        assert pf.load_year_expenses("Budget - 2026", 2026, 2025) is None
+        assert pf.load_year_expenses("Budget", 2026, 2025) is None
