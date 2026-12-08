@@ -352,12 +352,38 @@ def __(budgets, everyday, mo, past_years, pd, pf):
 
 
 @app.cell
+def __(mo):
+    # How the table under the "Across the years" chart is cut
+    across_level = mo.ui.dropdown(
+        options={
+            "Groups": "group",
+            "Sub-categories": "category",
+            "Groups with sub-categories": "tree",
+        },
+        value="Groups with sub-categories",
+    )
+    across_min = mo.ui.dropdown(
+        options={
+            "Any change": 0,
+            "Over $25": 25,
+            "Over $100": 100,
+            "Over $250": 250,
+        },
+        value="Over $25",
+    )
+    return across_level, across_min
+
+
+@app.cell
 def __(
     PALETTE,
+    across_level,
+    across_min,
     budgets,
     everyday,
     fold,
     html,
+    include_one_offs,
     lines_svg,
     legend,
     mo,
@@ -407,19 +433,55 @@ def __(
         _colors,
         dashed=tuple(str(y) for y in _years if y != year),
     )
-    # Totals per group and year (the whole picture, whatever the scope)
-    _by_group = sp.yearly_by_group(
-        {
-            **{y: pf.with_groups(f, budgets) for y, f in past_years.items()},
-            year: pf.with_groups(everyday, budgets),
-        }
+    # The table: each year's total, and this year against the same months of the
+    # year before, by group and/or sub-category
+    _all = {
+        **{y: pf.with_groups(f, budgets) for y, f in past_years.items()},
+        year: pf.with_groups(everyday, budgets),
+    }
+    _cmp = sp.year_comparison(
+        _all, year, months_so_far, by=across_level.value, min_change=across_min.value
     )
-    _rows = [
-        [(html.escape(str(g)), "tk")]
-        + [(money(_by_group.loc[g, y]), "") for y in _years]
-        for g in _by_group.index
-    ]
-    _rows.append([("Total", "tk")] + [(money(_by_group[y].sum()), "") for y in _years])
+    _prior = max((y for y in _years if y < year), default=None)
+    _ytd = f"{year} YTD" if months_so_far < 12 else str(year)
+
+    def _change(value, pct):
+        if value != value:  # NaN: nothing to compare
+            return ("–", "")
+        cls = "neg" if value > 0 else "pos" if value < 0 else ""  # spending up is bad
+        sign = "+" if value > 0 else "−" if value < 0 else ""
+        text = f"{sign}{money(abs(value))}"
+        if pct == pct:
+            text += f" ({sign}{abs(pct) * 100:.0f}%)"
+        return (text, cls)
+
+    _rows = []
+    for _, r in _cmp.iterrows():
+        _name = html.escape(str(r["label"]))
+        if r["level"] == 1:
+            _name = f'<span style="padding-left:1.2rem;font-weight:400">{_name}</span>'
+        _row = [(_name, "tk" if r["level"] == 0 else "")]
+        _row += [(money(r[y]), "") for y in _years]
+        if _prior is not None:
+            _row += [(money(r["prior_same"]), ""), _change(r["change"], r["pct"])]
+        _rows.append(_row)
+    _heads = ["Group" if across_level.value == "group" else "Name"]
+    _heads += [_ytd if y == year else str(y) for y in _years]
+    if _prior is not None:
+        _heads += [f"{_prior} same months", "Change"]
+    _leaf = 0 if across_level.value == "group" else 1
+    _movers = _cmp[(_cmp["level"] == _leaf) | (across_level.value == "category")]
+    _movers = _movers[_movers["change"].notna()]
+    _headline = (
+        f"biggest change: {_movers.iloc[0]['label']} {_change(_movers.iloc[0]['change'], _movers.iloc[0]['pct'])[0]}"
+        if _prior is not None and len(_movers)
+        else " · ".join(f"{y}: {money(sum(_all[y]['my_share']))}" for y in _years)
+    )
+    _oneoffs = (
+        f"{year} counts its one-offs (untick the box above to leave out the ones you picked)"
+        if include_one_offs.value
+        else f"{year} leaves out the expenses you marked as one-offs"
+    )
     _partial = (
         f"{year} is year to date ({months_so_far} month{'' if months_so_far == 1 else 's'})"
         if months_so_far < 12
@@ -431,8 +493,10 @@ def __(
       <div class="t-controls"><div><span class="t-control-label">Show</span>{trend_scope}</div></div>
       {legend([str(y) for y in _years], _colors)}
       <div class="t-chart">{_chart}</div>
-      <div class="t-note">Your share per month, one line per year (earlier years dashed).{' ' + _partial + '.' if _partial else ''} Earlier years' sub-categories are grouped by this year's Monthly Expenses tab, and every expense of theirs counts, one-offs included.</div>
-      {fold(f"{len(_rows) - 1} groups", " · ".join(f"{y}: {money(_by_group[y].sum())}" for y in _years), table(["Group"] + [str(y) for y in _years], _rows))}
+      <div class="t-note">Your share per month, one line per year (earlier years dashed).{' ' + _partial + '.' if _partial else ''} Earlier years' sub-categories are grouped by this year's Monthly Expenses tab, and every expense of theirs counts, since the picks are of this year's expenses. {_oneoffs}.</div>
+      <div class="t-controls"><div><span class="t-control-label">Table</span>{across_level}</div><div><span class="t-control-label">Show</span>{across_min}</div></div>
+      {fold(f"{len(_rows)} rows", _headline, table(_heads, _rows))}
+      <div class="t-note">Change is {_ytd} against the same months of {_prior if _prior is not None else 'the year before'}; red is spending up. The filter hides rows that moved less than it says.</div>
     </div>""")
     return
 
