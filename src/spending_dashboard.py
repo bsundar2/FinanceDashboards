@@ -358,6 +358,7 @@ def __(
     everyday,
     fold,
     html,
+    include_one_offs,
     lines_svg,
     legend,
     mo,
@@ -420,6 +421,11 @@ def __(
         for g in _by_group.index
     ]
     _rows.append([("Total", "tk")] + [(money(_by_group[y].sum()), "") for y in _years])
+    _oneoffs = (
+        f"{year} counts its one-offs (untick the box above to leave out the ones you picked)"
+        if include_one_offs.value
+        else f"{year} leaves out the expenses you marked as one-offs"
+    )
     _partial = (
         f"{year} is year to date ({months_so_far} month{'' if months_so_far == 1 else 's'})"
         if months_so_far < 12
@@ -431,7 +437,7 @@ def __(
       <div class="t-controls"><div><span class="t-control-label">Show</span>{trend_scope}</div></div>
       {legend([str(y) for y in _years], _colors)}
       <div class="t-chart">{_chart}</div>
-      <div class="t-note">Your share per month, one line per year (earlier years dashed).{' ' + _partial + '.' if _partial else ''} Earlier years' sub-categories are grouped by this year's Monthly Expenses tab, and every expense of theirs counts, one-offs included.</div>
+      <div class="t-note">Your share per month, one line per year (earlier years dashed).{' ' + _partial + '.' if _partial else ''} Earlier years' sub-categories are grouped by this year's Monthly Expenses tab, and every expense of theirs counts, since the picks are of this year's expenses. {_oneoffs}.</div>
       {fold(f"{len(_rows) - 1} groups", " · ".join(f"{y}: {money(_by_group[y].sum())}" for y in _years), table(["Group"] + [str(y) for y in _years], _rows))}
     </div>""")
     return
