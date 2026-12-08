@@ -265,3 +265,45 @@ class TestYearly:
         assert list(out.index) == ["Fun", "Home"]  # 50 vs 22
         assert out.loc["Fun", 2025] == 0 and out.loc["Home", 2026] == 0
         assert out.loc["Home", 2025] == 22
+
+
+class TestYearComparison:
+    def _frames(self):
+        def frame(rows):
+            return _expenses(rows).assign(category=lambda d: d["description"], group="Home")
+
+        a = frame(
+            [
+                ("2025-01-10", "Rent", 100, "1", "self"),
+                ("2025-02-10", "Gas", 10, "2", "self"),
+                ("2025-06-10", "Gas", 50, "3", "self"),  # after the YTD months
+            ]
+        )
+        b = frame(
+            [
+                ("2026-01-10", "Rent", 100, "4", "self"),
+                ("2026-02-10", "Gas", 40, "5", "self"),
+            ]
+        )
+        return {2025: a, 2026: b}
+
+    def test_compares_the_same_months_of_the_year_before(self):
+        out = sp.year_comparison(self._frames(), 2026, 2, by="category")
+        gas = out[out["label"] == "Gas"].iloc[0]
+        assert gas["prior_same"] == 10  # not the June charge
+        assert gas["change"] == 30 and gas[2025] == 60
+        assert gas["pct"] == 3.0
+        assert list(out["label"]) == ["Gas", "Rent"]  # biggest change first
+
+    def test_tree_puts_sub_categories_under_their_group(self):
+        out = sp.year_comparison(self._frames(), 2026, 2, by="tree")
+        assert list(out["label"]) == ["Home", "Gas", "Rent"]
+        assert list(out["level"]) == [0, 1, 1]
+
+    def test_min_change_drops_quiet_rows_but_keeps_a_group_with_a_mover(self):
+        out = sp.year_comparison(self._frames(), 2026, 2, by="tree", min_change=20)
+        assert list(out["label"]) == ["Home", "Gas"]
+
+    def test_no_earlier_year_means_no_change(self):
+        out = sp.year_comparison({2026: self._frames()[2026]}, 2026, 2, by="group")
+        assert out["change"].isna().all() and out["pct"].isna().all()

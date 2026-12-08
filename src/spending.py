@@ -200,6 +200,75 @@ def yearly_by_group(frames: dict) -> pd.DataFrame:
     return table.loc[table.sum(axis=1).sort_values(ascending=False).index]
 
 
+def year_comparison(
+    frames: dict,
+    current_year: int,
+    months_so_far: int,
+    by: str = "group",
+    min_change: float = 0.0,
+) -> pd.DataFrame:
+    """Each year's spending per group or sub-category, and how the current
+    year compares with the year before over the same months.
+
+    `frames` is {year: expenses with `group` and `category` columns}; `by` is
+    "group", "category" or "tree" (a group's row followed by its
+    sub-categories). Columns: label, group, level (0 for a group, 1 for a
+    sub-category row under one), a column per year, `prior_same` (the previous
+    year's first `months_so_far` months), `change` and `pct` (NaN when there's
+    nothing to compare, or the earlier figure is 0). Biggest change first; a
+    row whose change is under `min_change` is left out (a group stays when any
+    of its sub-categories passes)."""
+    years = sorted(frames)
+    earlier = [y for y in years if y < current_year]
+    prior = earlier[-1] if earlier else None
+
+    def build(keys):
+        table = pd.DataFrame(
+            {y: frames[y].groupby(keys)["my_share"].sum() for y in years}
+        ).fillna(0.0)
+        same = pd.Series(0.0, index=table.index)
+        if prior is not None:
+            part = frames[prior]
+            part = part[part["date"].dt.month <= months_so_far]
+            same = part.groupby(keys)["my_share"].sum().reindex(table.index).fillna(0.0)
+        table["prior_same"] = same if prior is not None else float("nan")
+        table["change"] = table[current_year] - table["prior_same"]
+        table["pct"] = (table["change"] / table["prior_same"]).where(
+            table["prior_same"] > 0
+        )
+        table["_rank"] = table["change"].abs().fillna(table[current_year])
+        return table.sort_values("_rank", ascending=False).drop(columns="_rank")
+
+    def passes(row):
+        change = row["change"]
+        return min_change <= 0 or (pd.notna(change) and abs(change) >= min_change)
+
+    def rows(table, level, label_of, group_of):
+        out = table.reset_index(drop=True).copy()
+        out.insert(0, "level", level)
+        out.insert(0, "group", [group_of(i) for i in table.index])
+        out.insert(0, "label", [label_of(i) for i in table.index])
+        return out
+
+    groups = build(["group"])
+    cats = build(["group", "category"])
+    keep_cats = cats[cats.apply(passes, axis=1)]
+    if by == "group":
+        return rows(groups[groups.apply(passes, axis=1)], 0, str, str)
+    if by == "category":
+        return rows(keep_cats, 1, lambda i: i[1], lambda i: i[0]).assign(level=0)
+    parts = []
+    for group in groups.index:
+        children = keep_cats[keep_cats.index.get_level_values(0) == group]
+        if not passes(groups.loc[group]) and children.empty:
+            continue
+        parts.append(rows(groups.loc[[group]], 0, str, str))
+        parts.append(rows(children, 1, lambda i: i[1], lambda i: i[0]))
+    if not parts:
+        return rows(groups.iloc[0:0], 0, str, str)
+    return pd.concat(parts, ignore_index=True)
+
+
 def _price_tiers(amounts: list, tolerance: float) -> int:
     """How many price levels a sorted list of amounts falls into, each amount
     joining the running level while it is within `tolerance` of its mean, so
