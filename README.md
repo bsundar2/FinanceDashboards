@@ -63,7 +63,7 @@ python scripts/build_static.py --out dist --client-id <OAuth client ID>
 python -m http.server --directory dist     # then open http://localhost:8000
 ```
 
-`dist/` is plain files (`overview/`, `net-worth/`, `investments/`), so any static host works. `.github/workflows/pages.yml` publishes it to GitHub Pages on every push to `main`.
+`dist/` is plain files (`overview/`, `net-worth/`, `investments/`, `spending/`), so any static host works. `.github/workflows/pages.yml` publishes it to GitHub Pages on every push to `main`.
 
 ### One-time setup
 

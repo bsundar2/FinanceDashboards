@@ -35,6 +35,7 @@ _STATIC_PATHS = {
     OVERVIEW: "../overview/",
     NET_WORTH: "../net-worth/",
     INVESTMENTS: "../investments/",
+    SPENDING: "../spending/",
 }
 
 # An arrow out of a box (the usual "external" mark), in the link's color.

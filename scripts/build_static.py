@@ -6,7 +6,7 @@ Cloudflare Pages, Render's static sites).
 
     python scripts/build_static.py --out dist --client-id <OAuth client id>
 
-Output: <out>/overview/, <out>/net-worth/, <out>/investments/ (one export
+Output: <out>/overview/, <out>/net-worth/, <out>/investments/, <out>/spending/ (one export
 each, linking to one another with relative URLs) and <out>/index.html, which
 forwards to the overview.
 
@@ -39,6 +39,7 @@ PAGES = [
     ("overview", "finance_dashboard.py"),
     ("net-worth", "net_worth_dashboard.py"),
     ("investments", "investments_dashboard.py"),
+    ("spending", "spending_dashboard.py"),
 ]
 
 # The settings the pages read through src/runtime.py's env()
@@ -48,6 +49,7 @@ ENV_NAMES = [
     "FINANCE_DASHBOARD_URL",
     "NET_WORTH_DASHBOARD_URL",
     "INVESTMENTS_DASHBOARD_URL",
+    "HISTORY_YEARS",
     "PNL_DASHBOARD_URL",
     "SPENDING_DASHBOARD_URL",
     "DEMO_MODE",
@@ -61,6 +63,7 @@ MODULES = [
     "finance_widgets.py",
     "dashboard_nav.py",
     "investments.py",
+    "spending.py",
     "runtime.py",
     "constants/gsheets.py",
     "external_services/google_sheets.py",

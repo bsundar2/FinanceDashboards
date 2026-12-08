@@ -89,13 +89,13 @@ class TestNav:
             "Yearly Overview": "../overview/",
             "Net Worth": "../net-worth/",
             "Investments": "../investments/",
+            "Spending": "../spending/",
         }
 
     def test_static_links_to_other_apps_come_from_the_pages_settings(self, browser):
         browser.settings = {"PNL_DASHBOARD_URL": "https://pnl.example.com"}
         urls = {label: url for label, url, *_ in dashboard_nav.nav_links("overview")}
         assert urls["Swing Trading"] == "https://pnl.example.com"
-        assert "Spending" not in urls
 
 
 class TestSheetsInTheBrowser:

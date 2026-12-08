@@ -1,3 +1,11 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "marimo",
+#     "pandas",
+#     "anywidget",
+# ]
+# ///
 import marimo
 
 __generated_with = "0.6.0"
@@ -5,7 +13,33 @@ app = marimo.App(width="full", html_head_file="heartbeat_head.html")
 
 
 @app.cell
-def __():
+async def __():
+    # In the browser (the static site, scripts/build_static.py) the notebook is
+    # all that was loaded, so fetch the app's own modules first. On a server
+    # they are already importable.
+    import sys
+
+    import marimo as _mo
+
+    if sys.platform == "emscripten":
+        from pyodide.http import pyfetch
+
+        _archive = await pyfetch(
+            str(_mo.notebook_location() / "public" / "findash_src.zip")
+        )
+        await _archive.unpack_archive(extract_dir="/findash")
+        sys.path.insert(0, "/findash")
+
+        from src.runtime import init_browser
+
+        await init_browser()  # the page's settings, which env() reads
+    ready = True
+    return (ready,)
+
+
+@app.cell
+def __(ready):
+    ready  # the modules are importable now
     import html
 
     import marimo as mo
@@ -81,13 +115,13 @@ def __(mo):
 
 
 @app.cell
-def __(pd, pf, reload):
+async def __(pd, pf, reload):
     # ── The budget spreadsheet's Expense Log tabs (re-run on Reload) ────────
     reload.value
     spreadsheet_name = pf.budget_spreadsheet_name()
     today = pd.Timestamp.today().normalize()
     try:
-        workbook = pf.load_budget_workbook(spreadsheet_name)
+        workbook = await pf.aload_budget_workbook(spreadsheet_name)
         load_error = None
     except Exception as e:  # shown on the page instead of a stack trace
         workbook, load_error = None, f"{type(e).__name__}: {e}"
@@ -95,7 +129,7 @@ def __(pd, pf, reload):
 
 
 @app.cell
-def __(load_error, pf, reload, sp, spreadsheet_name, today):
+async def __(load_error, pf, reload, sp, spreadsheet_name, today):
     # ── Earlier years' logs, each from its own budget sheet ("Budget - 2025"):
     # last year by default, HISTORY_YEARS for more. Optional: a year whose
     # sheet can't be read is just left out ─────────────────────────────────
@@ -104,7 +138,7 @@ def __(load_error, pf, reload, sp, spreadsheet_name, today):
     if not load_error:
         _budget_year = pf.budget_year(spreadsheet_name, today)
         for _y in pf.history_years(_budget_year):
-            _log = pf.load_year_expenses(spreadsheet_name, _budget_year, _y)
+            _log = await pf.aload_year_expenses(spreadsheet_name, _budget_year, _y)
             if _log is not None and len(_log):
                 past_years[_y] = sp.merged(_log)
     return (past_years,)
