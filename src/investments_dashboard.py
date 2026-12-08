@@ -252,6 +252,71 @@ def __(html, inv, mo, money, shown, sort_pick, table):
 
 
 @app.cell
+def __(fold, holdings, html, mo, pf, shown, stat_tile, table):
+    # ── How spread out the securities shown are, as shares ──────────────────
+    _d = pf.diversification(shown, holdings)
+    mo.stop(_d is None)
+    _top = ", ".join(f"{html.escape(s)} {w:.0%}" for s, w in _d["top_holdings"])
+    _tiles = [
+        stat_tile(
+            "Securities",
+            str(_d["positions"]),
+            "one per ticker",
+            "amb",
+        ),
+        stat_tile(
+            "Largest holding",
+            f"{_d['top_holdings'][0][1]:.0%}" if _d["top_holdings"] else "–",
+            (
+                f"{html.escape(_d['top_holdings'][0][0])}, of securities"
+                if _d["top_holdings"]
+                else "no single stocks"
+            ),
+            "amb",
+        ),
+        stat_tile(
+            "In broad funds",
+            f"{_d['broad_share']:.0%}",
+            "of securities",
+            "amb",
+        ),
+        stat_tile(
+            "Largest sector",
+            f"{_d['sector_shares'][0][1]:.0%}" if _d["sector_shares"] else "–",
+            (
+                f"{html.escape(_d['sector_shares'][0][0])}, of classified securities"
+                if _d["sector_shares"]
+                else "no sector data"
+            ),
+            "amb",
+        ),
+    ]
+    _sectors = (
+        fold(
+            f"{len(_d['sector_shares'])} sectors",
+            f"{_d['sector_coverage']:.0%} of securities classified",
+            table(
+                ["Sector", "Share of classified"],
+                [
+                    [(html.escape(n), "tk"), (f"{w:.1%}", "")]
+                    for n, w in _d["sector_shares"]
+                ],
+            ),
+        )
+        if _d["sector_shares"]
+        else ""
+    )
+    mo.Html(f"""
+    <div class="terminal">
+      <div class="t-section">Diversification</div>
+      <div class="t-kpis t-kpis-3">{"".join(_tiles)}</div>
+      <div class="t-note">Biggest single holdings: {_top or "none"}. Broad-market funds (listed tickers, target-date and total-market or S&amp;P 500 index funds) aren't counted as single holdings. Sectors are Yahoo's, from holdings_dump's Sector Mix (a fund is spread by its weightings); crypto, bond funds and unknown funds have none and are left out.</div>
+      {_sectors}
+    </div>""")
+    return
+
+
+@app.cell
 def __(ALL_ACCOUNTS, account_pick, fold, html, inv, mo, money, positions, table):
     # ── Each account, when they're all shown ────────────────────────────────
     mo.stop(account_pick.value != ALL_ACCOUNTS)
