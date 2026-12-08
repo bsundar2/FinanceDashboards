@@ -981,14 +981,44 @@ def allocation(
 
 # ── Diversification ─────────────────────────────────────────────────────────
 
-# Effective number of asset categories / of securities that earns full marks
-# on its part of the score, and the largest position that's fine (at or
-# below the first) and the one that scores nothing (at or above the second)
+# Effective number of asset categories / of securities / of institutions that
+# earns full marks on its part of the score
 MIX_TARGET = 3
 POSITIONS_TARGET = 15
+# The largest single stock (or other non-fund holding), as a share of all
+# securities: fine at or below the first, scoring nothing at the second
 TOP_OK, TOP_BAD = 0.10, 0.40
+# The largest institution's share of the assets it holds (house excluded)
+INSTITUTION_OK, INSTITUTION_BAD = 0.40, 0.80
 # What each part counts for (re-spread over the parts that can be computed)
-DIVERSIFICATION_WEIGHTS = {"mix": 0.5, "spread": 0.3, "top": 0.2}
+DIVERSIFICATION_WEIGHTS = {"mix": 0.4, "spread": 0.25, "top": 0.2, "institutions": 0.15}
+
+# A broad fund is itself many holdings: it counts as this many equal ones
+# when measuring how spread out the securities are, and is left out of the
+# largest-position test
+BROAD_FUND_SLICES = 20
+BROAD_FUND_TICKERS = frozenset(
+    """VTI VOO VT VXUS VTV VUG VEA VWO ITOT IVV SPY SPLG SCHB SCHX SCHF SCHG SCHD
+    IXUS IEFA IEMG IWV IWB IJH QQQ BND AGG BNDX VBTLX VTSAX VFIAX VTIAX VTSMX
+    VTWAX VTTSX FXAIX FZROX FZILX FSKAX FTIHX FSPSX FSGGX FXNAX FBND SWTSX SWPPX
+    SWISX SWAGX""".split()
+)
+# Names that say so (a target-date fund, a total-market or S&P 500 index fund)
+_BROAD_FUND_NAME = re.compile(
+    r"target[- ]?(date|retirement)|total (stock )?market|total international"
+    r"|total bond|all[- ]world|s&p ?500|500 index|\bfreedom\b|\b20[2-6]0\b.*\bfund\b",
+    re.IGNORECASE,
+)
+
+
+def is_broad_fund(symbol: str, description: str = "") -> bool:
+    """Whether a holding is a broad-market fund (a listed ticker, or a name
+    like "Total Market Index" or "Target Retirement 2050") that is already
+    diversified, as against a single stock, a sector fund or a coin."""
+    return (
+        str(symbol).strip().upper() in BROAD_FUND_TICKERS
+        or _BROAD_FUND_NAME.search(str(description)) is not None
+    )
 
 
 def _effective_number(shares: pd.Series) -> float:
@@ -1006,24 +1036,28 @@ def diversification(
 ) -> dict | None:
     """A 0-100 score for how spread out your assets are, from the latest month.
 
-    Three parts, each 0-100:
+    Four parts, each 0-100:
     - mix: the asset categories (cash, investments, retirement, real estate,
       net of the mortgage) by their effective number, full marks at
       MIX_TARGET equal slices.
     - spread: the securities in Investments and Retirement (one per ticker,
       across accounts; cash and accounts with no holdings left out) by their
-      effective number, full marks at POSITIONS_TARGET.
-    - top: the largest security's share of those securities, full marks at
-      TOP_OK or less and none at TOP_BAD or more.
+      effective number, full marks at POSITIONS_TARGET. A broad fund
+      (is_broad_fund) counts as BROAD_FUND_SLICES equal holdings.
+    - top: the largest holding that isn't a broad fund, as a share of all the
+      securities: full marks at TOP_OK or less, none at TOP_BAD or more.
+    - institutions: the largest institution's share of the assets held at
+      institutions (Real Estate rows have none): full marks at
+      INSTITUTION_OK or less, none at INSTITUTION_BAD or more.
     The score is their weighted average (DIVERSIFICATION_WEIGHTS), over the
-    parts that can be computed: without holdings it's the mix alone. Each
-    ticker counts as one position, so a single broad index fund reads as
-    concentrated even though it holds hundreds of stocks.
+    parts that can be computed: without holdings, spread and top drop out.
 
     Returns None when there are no assets; otherwise {"score", "label",
-    "mix", "spread", "top" (each None when not computable), "largest"
-    (category, share), "top_holdings" ((symbol, share) of the biggest three)
-    and "positions" (how many securities)}."""
+    "mix", "spread", "top", "institutions" (each None when not computable),
+    "largest" (category, share), "top_holdings" ((symbol, share of
+    securities) of the biggest three that aren't broad funds),
+    "positions" (how many securities), "broad_share" (the securities in
+    broad funds) and "largest_institution" ((name, share) or None)}."""
     categories = allocation(accounts, net_worth)[0]
     values = categories.set_index("category")["value"]
     values = values[values > 0]
@@ -1034,9 +1068,10 @@ def diversification(
         "mix": _clamp((_effective_number(shares) - 1) / (MIX_TARGET - 1)),
         "spread": None,
         "top": None,
+        "institutions": None,
     }
 
-    top_holdings, positions = [], 0
+    top_holdings, positions, broad_share = [], 0, 0.0
     rows = [
         category_holdings(holdings, accounts, c)
         for c in INVESTED
@@ -1047,18 +1082,51 @@ def diversification(
         df = df[~df["Description"].isin([CASH_AND_OTHER, BALANCE_ONLY])]
         df = df[df["Value"] > 0]
         # A security held in several accounts is one position
-        by_symbol = df.groupby(
-            df["Symbol"].where(df["Symbol"] != "", df["Description"])
-        )["Value"].sum()
-        by_symbol = by_symbol.sort_values(ascending=False)
+        key = df["Symbol"].where(df["Symbol"] != "", df["Description"])
+        by_symbol = df.groupby(key)["Value"].sum().sort_values(ascending=False)
+        names = df.groupby(key)["Description"].first()
         positions = len(by_symbol)
         if positions:
             weights = by_symbol / by_symbol.sum()
-            parts["spread"] = _clamp(
-                (_effective_number(weights) - 1) / (POSITIONS_TARGET - 1)
+            broad = pd.Series(
+                [is_broad_fund(k, names[k]) for k in weights.index], index=weights.index
             )
-            parts["top"] = _clamp(1 - (weights.iloc[0] - TOP_OK) / (TOP_BAD - TOP_OK))
-            top_holdings = [(str(k), float(v)) for k, v in weights.head(3).items()]
+            broad_share = float(weights[broad].sum())
+            # A broad fund is many equal holdings, not one
+            expanded = pd.concat(
+                [weights[~broad]]
+                + [weights[broad] / BROAD_FUND_SLICES] * BROAD_FUND_SLICES
+            )
+            parts["spread"] = _clamp(
+                (_effective_number(expanded) - 1) / (POSITIONS_TARGET - 1)
+            )
+            singles = weights[~broad]
+            biggest = singles.iloc[0] if len(singles) else 0.0
+            parts["top"] = _clamp(1 - (biggest - TOP_OK) / (TOP_BAD - TOP_OK))
+            top_holdings = [(str(k), float(v)) for k, v in singles.head(3).items()]
+
+    # Where the assets are held, not counting what has no institution (the
+    # house)
+    held = accounts[
+        accounts["Category"].isin(ASSET_COMPONENTS)
+        & (accounts["Category"] != "Real Estate")
+        & (accounts["Institution"].str.strip() != "")
+        & (accounts["Balance"] > 0)
+    ]
+    largest_institution = None
+    if not held.empty:
+        by_institution = (
+            held["Balance"].groupby(held["Institution"].str.strip().str.lower()).sum()
+        )
+        label = held.groupby(held["Institution"].str.strip().str.lower())[
+            "Institution"
+        ].first()
+        weights = by_institution / by_institution.sum()
+        top = weights.idxmax()
+        largest_institution = (str(label[top]), float(weights[top]))
+        parts["institutions"] = _clamp(
+            1 - (weights[top] - INSTITUTION_OK) / (INSTITUTION_BAD - INSTITUTION_OK)
+        )
 
     used = {k: v for k, v in parts.items() if v is not None}
     total_weight = sum(DIVERSIFICATION_WEIGHTS[k] for k in used)
@@ -1076,6 +1144,8 @@ def diversification(
         "largest": (str(shares.idxmax()), float(shares.max())),
         "top_holdings": top_holdings,
         "positions": positions,
+        "broad_share": broad_share,
+        "largest_institution": largest_institution,
     }
 
 
