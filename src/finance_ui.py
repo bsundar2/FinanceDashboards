@@ -339,6 +339,10 @@ def stacked_bars_svg(labels, series, colors, line=None, line_color="#e8edf5"):
     return f'<svg viewBox="0 0 {W} {H}" width="100%" style="height:auto;display:block;">{"".join(parts)}</svg>'
 
 
+def _has_value(v):
+    return v is not None and v == v  # not None, not NaN
+
+
 def lines_svg(labels, series, colors, dashed=()):
     """One line per series ({name: [value per label]}) on a shared scale
     that always includes zero, with a dot and a hover title per point. Names
@@ -348,7 +352,8 @@ def lines_svg(labels, series, colors, dashed=()):
     PW, PH = W - ML - MR, H - MT - MB
     n = max(len(labels), 1)
     slot = PW / n
-    values = [v for s in series.values() for v in s]
+    # A None or NaN is a month with no data yet: no point, and the line stops there
+    values = [v for s in series.values() for v in s if _has_value(v)]
     hi = max(values + [0])
     lo = min(values + [0])
     # Cap the scale when a value dwarfs the rest (see axis_cap)
@@ -378,23 +383,27 @@ def lines_svg(labels, series, colors, dashed=()):
             f'<text x="{ML + i * slot + slot / 2:.1f}" y="{H - MB + 20}" fill="#E8890C" {font} text-anchor="middle">{label}</text>'
         )
     for (name, vals), color in zip(series.items(), colors):
-        pts = [(ML + i * slot + slot / 2, y(v)) for i, v in enumerate(vals)]
+        pts = [
+            (i, ML + i * slot + slot / 2, y(v))
+            for i, v in enumerate(vals)
+            if _has_value(v)
+        ]
         dash = ' stroke-dasharray="6 5"' if name in dashed else ""
         parts.append(
             '<polyline points="'
-            + " ".join(f"{px:.1f},{py:.1f}" for px, py in pts)
+            + " ".join(f"{px:.1f},{py:.1f}" for _, px, py in pts)
             + f'" fill="none" stroke="{color}" stroke-width="2"{dash}/>'
         )
         parts += [
             f'<circle cx="{px:.1f}" cy="{py:.1f}" r="3.5" fill="{color}"><title>{labels[i]} · {name}: {money(vals[i])}</title></circle>'
-            for i, (px, py) in enumerate(pts)
+            for i, px, py in pts
         ]
         # A point cut off by the cap: ringed, with its real value written by it
         parts += [
             f'<circle cx="{px:.1f}" cy="{py:.1f}" r="6" fill="none" stroke="#e8edf5" stroke-width="1.5"/>'
             f'<text x="{px:.1f}" y="{py + (-10 if vals[i] > 0 else 18):.1f}" fill="#e8edf5" {font} '
             f'text-anchor="middle">{money(vals[i])}</text>'
-            for i, (px, py) in enumerate(pts)
+            for i, px, py in pts
             if vals[i] > hi or vals[i] < lo
         ]
     if hi_cap is not None or lo_cap is not None:

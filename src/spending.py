@@ -164,6 +164,42 @@ def browse(
     )
 
 
+def monthly_by_year(
+    frames: dict, months_so_far: int | None = None, current_year: int | None = None
+) -> pd.DataFrame:
+    """Spend per calendar month (1-12) for each year in `frames` ({year:
+    merged expenses}): one row per month, one column per year. The current
+    year's months after `months_so_far` are NaN, so a chart stops there
+    rather than falling to zero; every other year's empty months are 0."""
+    table = pd.DataFrame(index=range(1, 13), dtype=object)
+    for year, expenses in sorted(frames.items()):
+        by_month = (
+            expenses.groupby(expenses["date"].dt.month)["my_share"].sum()
+            if len(expenses)
+            else pd.Series(dtype=float)
+        )
+        values = [float(by_month.get(m, 0.0)) for m in range(1, 13)]
+        if year == current_year and months_so_far is not None:
+            values = [
+                v if m <= months_so_far else float("nan")
+                for m, v in enumerate(values, 1)
+            ]
+        table[year] = values
+    return table
+
+
+def yearly_by_group(frames: dict) -> pd.DataFrame:
+    """Your share per category group and year: `frames` is {year: expenses
+    with a `group` column}; rows are groups (biggest overall first), columns
+    the years, and every cell present (0 if nothing was spent)."""
+    parts = {
+        year: expenses.groupby("group")["my_share"].sum()
+        for year, expenses in sorted(frames.items())
+    }
+    table = pd.DataFrame(parts).fillna(0.0)
+    return table.loc[table.sum(axis=1).sort_values(ascending=False).index]
+
+
 def _price_tiers(amounts: list, tolerance: float) -> int:
     """How many price levels a sorted list of amounts falls into, each amount
     joining the running level while it is within `tolerance` of its mean, so
