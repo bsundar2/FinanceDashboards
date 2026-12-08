@@ -981,17 +981,15 @@ def allocation(
 
 # ── Diversification ─────────────────────────────────────────────────────────
 
-# Effective number of asset categories / of securities / of institutions that
-# earns full marks on its part of the score
+# Effective number of asset categories / of securities that earns full marks
+# on its part of the score
 MIX_TARGET = 3
 POSITIONS_TARGET = 15
 # The largest single stock (or other non-fund holding), as a share of all
 # securities: fine at or below the first, scoring nothing at the second
 TOP_OK, TOP_BAD = 0.10, 0.40
-# The largest institution's share of the assets it holds (house excluded)
-INSTITUTION_OK, INSTITUTION_BAD = 0.40, 0.80
 # What each part counts for (re-spread over the parts that can be computed)
-DIVERSIFICATION_WEIGHTS = {"mix": 0.4, "spread": 0.25, "top": 0.2, "institutions": 0.15}
+DIVERSIFICATION_WEIGHTS = {"mix": 0.5, "spread": 0.3, "top": 0.2}
 
 # A broad fund is itself many holdings: it counts as this many equal ones
 # when measuring how spread out the securities are, and is left out of the
@@ -1036,7 +1034,7 @@ def diversification(
 ) -> dict | None:
     """A 0-100 score for how spread out your assets are, from the latest month.
 
-    Four parts, each 0-100:
+    Three parts, each 0-100:
     - mix: the asset categories (cash, investments, retirement, real estate,
       net of the mortgage) by their effective number, full marks at
       MIX_TARGET equal slices.
@@ -1046,18 +1044,15 @@ def diversification(
       (is_broad_fund) counts as BROAD_FUND_SLICES equal holdings.
     - top: the largest holding that isn't a broad fund, as a share of all the
       securities: full marks at TOP_OK or less, none at TOP_BAD or more.
-    - institutions: the largest institution's share of the assets held at
-      institutions (Real Estate rows have none): full marks at
-      INSTITUTION_OK or less, none at INSTITUTION_BAD or more.
     The score is their weighted average (DIVERSIFICATION_WEIGHTS), over the
     parts that can be computed: without holdings, spread and top drop out.
 
     Returns None when there are no assets; otherwise {"score", "label",
-    "mix", "spread", "top", "institutions" (each None when not computable),
+    "mix", "spread", "top" (each None when not computable),
     "largest" (category, share), "top_holdings" ((symbol, share of
     securities) of the biggest three that aren't broad funds),
-    "positions" (how many securities), "broad_share" (the securities in
-    broad funds) and "largest_institution" ((name, share) or None)}."""
+    "positions" (how many securities) and "broad_share" (the securities in
+    broad funds)}."""
     categories = allocation(accounts, net_worth)[0]
     values = categories.set_index("category")["value"]
     values = values[values > 0]
@@ -1068,7 +1063,6 @@ def diversification(
         "mix": _clamp((_effective_number(shares) - 1) / (MIX_TARGET - 1)),
         "spread": None,
         "top": None,
-        "institutions": None,
     }
 
     top_holdings, positions, broad_share = [], 0, 0.0
@@ -1105,29 +1099,6 @@ def diversification(
             parts["top"] = _clamp(1 - (biggest - TOP_OK) / (TOP_BAD - TOP_OK))
             top_holdings = [(str(k), float(v)) for k, v in singles.head(3).items()]
 
-    # Where the assets are held, not counting what has no institution (the
-    # house)
-    held = accounts[
-        accounts["Category"].isin(ASSET_COMPONENTS)
-        & (accounts["Category"] != "Real Estate")
-        & (accounts["Institution"].str.strip() != "")
-        & (accounts["Balance"] > 0)
-    ]
-    largest_institution = None
-    if not held.empty:
-        by_institution = (
-            held["Balance"].groupby(held["Institution"].str.strip().str.lower()).sum()
-        )
-        label = held.groupby(held["Institution"].str.strip().str.lower())[
-            "Institution"
-        ].first()
-        weights = by_institution / by_institution.sum()
-        top = weights.idxmax()
-        largest_institution = (str(label[top]), float(weights[top]))
-        parts["institutions"] = _clamp(
-            1 - (weights[top] - INSTITUTION_OK) / (INSTITUTION_BAD - INSTITUTION_OK)
-        )
-
     used = {k: v for k, v in parts.items() if v is not None}
     total_weight = sum(DIVERSIFICATION_WEIGHTS[k] for k in used)
     score = (
@@ -1145,7 +1116,6 @@ def diversification(
         "top_holdings": top_holdings,
         "positions": positions,
         "broad_share": broad_share,
-        "largest_institution": largest_institution,
     }
 
 

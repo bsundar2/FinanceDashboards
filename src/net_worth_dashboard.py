@@ -212,23 +212,12 @@ def __(
         return "–" if _d[key] is None else f"{_d[key]:.0f}"
 
     _top = ", ".join(f"{html.escape(s)} {w:.0%}" for s, w in _d["top_holdings"])
-    _inst = _d["largest_institution"]
     _first = [
         stat_tile("Diversification", f"{_d['score']:.0f} / 100", _d["label"], _cls),
         stat_tile(
             "Asset mix",
             _part("mix"),
             f"{html.escape(_d['largest'][0])} is {_d['largest'][1]:.0%} of assets",
-            "amb",
-        ),
-        stat_tile(
-            "Institutions",
-            _part("institutions"),
-            (
-                f"{html.escape(_inst[0])} holds {_inst[1]:.0%}"
-                if _inst
-                else "no accounts"
-            ),
             "amb",
         ),
     ]
@@ -258,7 +247,7 @@ def __(
     ]
     _rows = [
         [
-            ("Asset mix · 40%", "tk"),
+            ("Asset mix · 50%", "tk"),
             (_part("mix"), ""),
             (
                 f"How evenly the asset categories share your assets; full marks at {pf.MIX_TARGET} equal slices",
@@ -266,7 +255,7 @@ def __(
             ),
         ],
         [
-            ("Holdings spread · 25%", "tk"),
+            ("Holdings spread · 30%", "tk"),
             (_part("spread"), ""),
             (
                 f"How evenly your securities (Investments and Retirement, one per ticker) share their total, a broad fund counting as {pf.BROAD_FUND_SLICES} holdings; full marks at {pf.POSITIONS_TARGET} equal ones",
@@ -278,14 +267,6 @@ def __(
             (_part("top"), ""),
             (
                 f"The biggest holding that isn't a broad fund: full marks at {pf.TOP_OK:.0%} of securities or less, none at {pf.TOP_BAD:.0%}+",
-                "",
-            ),
-        ],
-        [
-            ("Institutions · 15%", "tk"),
-            (_part("institutions"), ""),
-            (
-                f"The largest institution's share of what's held at institutions (the house excluded): full marks at {pf.INSTITUTION_OK:.0%} or less, none at {pf.INSTITUTION_BAD:.0%}+",
                 "",
             ),
         ],
@@ -302,8 +283,7 @@ def __(
     mo.Html(f"""
     <div class="terminal">
       <div class="t-section">Diversification · {net_worth.index[-1].strftime('%b')}</div>
-      <div class="t-kpis t-kpis-3">{"".join(_first)}</div>
-      <div class="t-kpis t-kpis-3">{"".join(_second)}</div>
+      <div class="t-kpis t-kpis-3">{"".join(_first + _second)}</div>
       <div class="t-note">{_note}</div>
       {fold("How it's scored", f"{_d['score']:.0f} out of 100", table(["Part", "Score", "Measures"], _rows))}
     </div>""")

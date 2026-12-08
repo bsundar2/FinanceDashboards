@@ -1115,7 +1115,7 @@ class TestDiversification:
         assert not pf.is_broad_fund("GLD", "SPDR Gold Trust")
         assert not pf.is_broad_fund("BTC", "Bitcoin")
 
-    def test_parts_from_categories_securities_and_institutions(self, inputs):
+    def test_parts_from_categories_and_securities(self, inputs):
         net_worth, accounts = inputs
         d = pf.diversification(net_worth, accounts, OLD_HOLDINGS)
 
@@ -1136,18 +1136,6 @@ class TestDiversification:
         )
         assert 0 < d["spread"] < 100
         assert d["largest"] == ("Retirement", pytest.approx(340 / 795))
-        # Empower's 401(k), 300 of the 575 held at institutions (the house
-        # has none), is past INSTITUTION_OK
-        assert d["largest_institution"][0] == "Empower"
-        assert d["largest_institution"][1] == pytest.approx(300 / 575)
-        assert d["institutions"] == pytest.approx(
-            (
-                1
-                - (300 / 575 - pf.INSTITUTION_OK)
-                / (pf.INSTITUTION_BAD - pf.INSTITUTION_OK)
-            )
-            * 100
-        )
         w = pf.DIVERSIFICATION_WEIGHTS
         assert d["score"] == pytest.approx(
             sum(w[k] * d[k] for k in w) / sum(w.values())
@@ -1201,10 +1189,7 @@ class TestDiversification:
         assert d["spread"] is None and d["top"] is None
         assert d["positions"] == 0
         w = pf.DIVERSIFICATION_WEIGHTS
-        assert d["score"] == pytest.approx(
-            (w["mix"] * d["mix"] + w["institutions"] * d["institutions"])
-            / (w["mix"] + w["institutions"])
-        )
+        assert d["score"] == pytest.approx(d["mix"])
 
     def test_everything_in_one_account_and_stock_scores_zero(self):
         values = [
