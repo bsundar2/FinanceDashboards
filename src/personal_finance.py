@@ -7,7 +7,6 @@ matrices (see read_values_from_sheets), since most of them are laid out as
 reports with title rows above the header rather than as plain tables."""
 
 import calendar
-import os
 import re
 
 import pandas as pd
@@ -21,9 +20,12 @@ from src.constants.gsheets import (
     HOLDINGS_SPREADSHEET_NAME_ENV_VAR,
 )
 from src.external_services.google_sheets import (
+    aread_from_sheets,
+    aread_values_from_sheets,
     read_from_sheets,
     read_values_from_sheets,
 )
+from src.runtime import env
 
 EXPENSE_LOG_TAB = "Expense Log"
 # The household template's second log, for the partner's share of each
@@ -57,9 +59,7 @@ _SHEETS_EPOCH = pd.Timestamp("1899-12-30")
 
 def budget_spreadsheet_name() -> str:
     """The budget spreadsheet to read: BUDGET_SPREADSHEET_NAME, if set."""
-    return os.environ.get(
-        BUDGET_SPREADSHEET_NAME_ENV_VAR, DEFAULT_BUDGET_SPREADSHEET_NAME
-    )
+    return env(BUDGET_SPREADSHEET_NAME_ENV_VAR, DEFAULT_BUDGET_SPREADSHEET_NAME)
 
 
 def budget_year(spreadsheet_name: str, today: pd.Timestamp) -> int:
@@ -83,6 +83,21 @@ def load_net_worth_tabs(spreadsheet_name: str) -> dict[str, list[list]]:
 def load_budget_workbook(spreadsheet_name: str) -> dict[str, list[list]]:
     """Every tab the dashboard reads, as raw cell matrices."""
     return read_values_from_sheets(
+        BUDGET_TABS, spreadsheet_name, (PARTNER_EXPENSE_LOG_TAB, SAVINGS_LOG_TAB)
+    )
+
+
+# Each load_* function has an async twin (aload_*) that the notebooks await.
+# On a server it just reads the same way; in the browser (the static site) it
+# goes through the visitor's Google sign-in, which only async code can wait for.
+
+
+async def aload_net_worth_tabs(spreadsheet_name: str) -> dict[str, list[list]]:
+    return await aread_values_from_sheets([NET_WORTH_TAB], spreadsheet_name)
+
+
+async def aload_budget_workbook(spreadsheet_name: str) -> dict[str, list[list]]:
+    return await aread_values_from_sheets(
         BUDGET_TABS, spreadsheet_name, (PARTNER_EXPENSE_LOG_TAB, SAVINGS_LOG_TAB)
     )
 
@@ -681,9 +696,7 @@ BALANCE_ONLY = "Balance (no holdings reported)"
 
 
 def _holdings_spreadsheet_name() -> str:
-    return os.environ.get(
-        HOLDINGS_SPREADSHEET_NAME_ENV_VAR, DEFAULT_HOLDINGS_SPREADSHEET_NAME
-    )
+    return env(HOLDINGS_SPREADSHEET_NAME_ENV_VAR, DEFAULT_HOLDINGS_SPREADSHEET_NAME)
 
 
 def load_holdings() -> pd.DataFrame:
@@ -691,6 +704,12 @@ def load_holdings() -> pd.DataFrame:
     account), from the spreadsheet named by HOLDINGS_SPREADSHEET_NAME
     (RH_Sheets by default)."""
     return read_from_sheets(HOLDINGS_DUMP_SHEET_NAME, _holdings_spreadsheet_name())
+
+
+async def aload_holdings() -> pd.DataFrame:
+    return await aread_from_sheets(
+        HOLDINGS_DUMP_SHEET_NAME, _holdings_spreadsheet_name()
+    )
 
 
 def net_worth_accounts(values: list[list], months: pd.PeriodIndex) -> pd.DataFrame:
@@ -1195,11 +1214,26 @@ def load_previous_year_expenses(
         return None
 
 
+async def aload_previous_year_expenses(
+    spreadsheet_name: str, year: int, today: pd.Timestamp
+) -> pd.DataFrame | None:
+    if str(year) not in spreadsheet_name:
+        return None
+    name = spreadsheet_name.replace(str(year), str(year - 1))
+    try:
+        tabs = await aread_values_from_sheets(
+            [EXPENSE_LOG_TAB], name, (PARTNER_EXPENSE_LOG_TAB,)
+        )
+        return parse_expense_logs(tabs, year - 1, today - pd.DateOffset(years=1))
+    except Exception:  # optional: the page just leaves the comparison out
+        return None
+
+
 def history_years(budget_year_: int) -> list[int]:
     """The earlier years the Spending page looks back over: HISTORY_YEARS
     (comma separated, e.g. "2024,2025") when set, else just the year before.
     Only years before the budget's own count, oldest first."""
-    raw = os.environ.get("HISTORY_YEARS", "").strip()
+    raw = env("HISTORY_YEARS", "").strip()
     wanted = (
         [int(y) for y in re.findall(r"(?:19|20)\d\d", raw)]
         if raw
@@ -1221,6 +1255,21 @@ def load_year_expenses(
     name = spreadsheet_name.replace(str(budget_year_), str(year))
     try:
         tabs = read_values_from_sheets(
+            [EXPENSE_LOG_TAB], name, (PARTNER_EXPENSE_LOG_TAB,)
+        )
+        return parse_expense_logs(tabs, year, pd.Timestamp(year=year, month=12, day=31))
+    except Exception:  # optional: the page just leaves that year out
+        return None
+
+
+async def aload_year_expenses(
+    spreadsheet_name: str, budget_year_: int, year: int
+) -> pd.DataFrame | None:
+    if str(budget_year_) not in spreadsheet_name:
+        return None
+    name = spreadsheet_name.replace(str(budget_year_), str(year))
+    try:
+        tabs = await aread_values_from_sheets(
             [EXPENSE_LOG_TAB], name, (PARTNER_EXPENSE_LOG_TAB,)
         )
         return parse_expense_logs(tabs, year, pd.Timestamp(year=year, month=12, day=31))
@@ -1325,16 +1374,37 @@ def load_dividends() -> pd.DataFrame:
     )
 
 
+async def aload_dividends() -> pd.DataFrame:
+    return await aread_from_sheets(
+        DIVIDENDS_LEDGER_SHEET_NAME,
+        _holdings_spreadsheet_name(),
+        header_label="Transaction ID",
+    )
+
+
+def _projected_dividends(tabs: dict[str, list[list]]) -> float | None:
+    rows = tabs.get("Stocks", [])
+    value = _to_number(_cell(rows[2], 10)) if len(rows) > 2 else 0.0
+    return value if value else None
+
+
 def load_projected_dividends() -> float | None:
     """The yearly dividend the holdings spreadsheet's Stocks tab projects from
     each stock's dividend rate and share count (its cell K3), or None when
     the tab or the cell isn't there."""
-    tabs = read_values_from_sheets(
-        [], _holdings_spreadsheet_name(), optional_worksheet_names=("Stocks",)
+    return _projected_dividends(
+        read_values_from_sheets(
+            [], _holdings_spreadsheet_name(), optional_worksheet_names=("Stocks",)
+        )
     )
-    rows = tabs.get("Stocks", [])
-    value = _to_number(_cell(rows[2], 10)) if len(rows) > 2 else 0.0
-    return value if value else None
+
+
+async def aload_projected_dividends() -> float | None:
+    return _projected_dividends(
+        await aread_values_from_sheets(
+            [], _holdings_spreadsheet_name(), optional_worksheet_names=("Stocks",)
+        )
+    )
 
 
 def parse_dividends(raw: pd.DataFrame) -> pd.DataFrame:

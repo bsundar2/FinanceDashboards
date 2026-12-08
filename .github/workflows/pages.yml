@@ -1,0 +1,57 @@
+name: Static site
+
+# Builds the dashboards as a static site that runs in the browser
+# (scripts/build_static.py) and publishes it to GitHub Pages. One-time setup:
+# Settings -> Pages -> Source: GitHub Actions; and, for the Google sign-in, a
+# repository variable GOOGLE_CLIENT_ID (the OAuth client ID is not a secret).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 3.12: the notebooks use nested quotes inside f-strings
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build the site
+        env:
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          # Optional: links to the other apps in the menu bar
+          PNL_DASHBOARD_URL: ${{ vars.PNL_DASHBOARD_URL }}
+          SPENDING_DASHBOARD_URL: ${{ vars.SPENDING_DASHBOARD_URL }}
+        run: python scripts/build_static.py --out dist
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

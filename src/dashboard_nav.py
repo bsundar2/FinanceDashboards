@@ -6,7 +6,8 @@ elsewhere, linked only when its URL env var is set.
 Kept free of third-party imports."""
 
 import html
-import os
+
+from src.runtime import IN_BROWSER, env
 
 OVERVIEW = "overview"
 NET_WORTH = "net_worth"
@@ -25,6 +26,17 @@ _LINKS = [
     (SPENDING, "Spending", "SPENDING_DASHBOARD_URL", "/spending", False),
     (PNL, "Swing Trading", "PNL_DASHBOARD_URL", "", True),
 ]
+
+# The static site (scripts/build_static.py) puts each page in a folder of its
+# own next to the others, and may be served from a sub-path (GitHub Pages), so
+# its links are relative
+# Pages the static site has; any other link shows only when its URL is set.
+_STATIC_PATHS = {
+    OVERVIEW: "../overview/",
+    NET_WORTH: "../net-worth/",
+    INVESTMENTS: "../investments/",
+    SPENDING: "../spending/",
+}
 
 # An arrow out of a box (the usual "external" mark), in the link's color.
 _EXTERNAL_ICON = (
@@ -75,7 +87,7 @@ _ACTIVE = ' class="active"'
 def demo_mode() -> bool:
     """DEMO_MODE=1 marks a deployment that shows made-up data (the same flag
     src/dashboard_server.py reads)."""
-    return os.environ.get("DEMO_MODE", "").strip().lower() in ("1", "true", "yes", "on")
+    return env("DEMO_MODE").strip().lower() in ("1", "true", "yes", "on")
 
 
 def nav_links(current: str) -> list[tuple[str, str, bool, bool]]:
@@ -83,7 +95,7 @@ def nav_links(current: str) -> list[tuple[str, str, bool, bool]]:
     dashboard with a URL."""
     links = []
     for key, label, env_var, default, separate in _LINKS:
-        url = os.environ.get(env_var, default)
+        url = env(env_var, _STATIC_PATHS.get(key, "") if IN_BROWSER else default)
         if url:
             links.append((label, url, key == current, separate))
     return links

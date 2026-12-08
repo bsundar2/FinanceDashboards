@@ -53,6 +53,29 @@ A menu bar at the top of each page links them, plus FinanceToSheets's Swing Trad
 
 These pages load your finances on the server, so the password is all that stands between the public URL and your data.
 
+## No server: run in the browser
+
+The same three pages can be built as a static site that runs entirely in your browser (marimo's WASM export: Python and pandas run in the page, via Pyodide). There is nothing to host but files, no service account and no password to guard: the page asks you to sign in with Google and reads your sheets as you, straight from Google. Nothing is sent anywhere else.
+
+```bash
+pip install -r requirements.txt
+python scripts/build_static.py --out dist --client-id <OAuth client ID>
+python -m http.server --directory dist     # then open http://localhost:8000
+```
+
+`dist/` is plain files (`overview/`, `net-worth/`, `investments/`, `spending/`), so any static host works. `.github/workflows/pages.yml` publishes it to GitHub Pages on every push to `main`.
+
+### One-time setup
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project, enable the **Google Sheets API** and the **Google Drive API**, and configure the OAuth consent screen (External; add yourself, and your partner if they use it, as test users, so the app doesn't need Google's verification).
+2. Create an **OAuth client ID** of type *Web application*. Under *Authorized JavaScript origins*, add where the site is served (`https://<you>.github.io`, and `http://localhost:8000` for trying it out). The client ID isn't a secret.
+3. Give the build the client ID: `--client-id`, or `GOOGLE_CLIENT_ID` (in GitHub, a repository *variable* of that name). Or leave it out and paste it on the sign-in screen's Settings, which keeps it in your browser.
+4. Open the site and sign in with the Google account that owns the budget sheet (it must see the sheets: nothing needs sharing with a service account). The scopes are read-only: Sheets, and Drive *metadata* (to find a sheet by name).
+
+The spreadsheet names (`Budget - 2026`, `RH_Sheets`) are entered once under Settings on the sign-in screen and kept in your browser, since a public site shouldn't carry a name that identifies your household. Baking them in at build time works too (`BUDGET_SPREADSHEET_NAME`, `HOLDINGS_SPREADSHEET_NAME`), and so do the menu links to the other apps (`PNL_DASHBOARD_URL`, `SPENDING_DASHBOARD_URL`).
+
+Trade-offs against the server: the first visit downloads Pyodide and pandas (about 20 MB, then cached) and takes 10-30 seconds to start; Google's sign-in has to be repeated about hourly (reload and click *Sign in*); and marimo's runtime comes from `cdn.jsdelivr.net` and `wasm.marimo.app`, so the site needs those reachable.
+
 ## Budget template
 
 `src/budget_template.py` builds the yearly budget spreadsheet as an `.xlsx` to import into Google Sheets: a generic household template, one sheet that both partners share (or just you, leaving the partner's parts empty). It has:

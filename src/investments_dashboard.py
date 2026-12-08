@@ -1,3 +1,11 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "marimo",
+#     "pandas",
+#     "anywidget",
+# ]
+# ///
 import marimo
 
 __generated_with = "0.6.0"
@@ -5,7 +13,33 @@ app = marimo.App(width="full", html_head_file="heartbeat_head.html")
 
 
 @app.cell
-def __():
+async def __():
+    # In the browser (the static site, scripts/build_static.py) the notebook is
+    # all that was loaded, so fetch the app's own modules first. On a server
+    # they are already importable.
+    import sys
+
+    import marimo as _mo
+
+    if sys.platform == "emscripten":
+        from pyodide.http import pyfetch
+
+        _archive = await pyfetch(
+            str(_mo.notebook_location() / "public" / "findash_src.zip")
+        )
+        await _archive.unpack_archive(extract_dir="/findash")
+        sys.path.insert(0, "/findash")
+
+        from src.runtime import init_browser
+
+        await init_browser()  # the page's settings, which env() reads
+    ready = True
+    return (ready,)
+
+
+@app.cell
+def __(ready):
+    ready  # the modules are importable now
     import html
 
     import marimo as mo
@@ -56,11 +90,11 @@ def __(mo):
 
 
 @app.cell
-def __(pd, pf, reload):
+async def __(pd, pf, reload):
     # ── The pipeline's holdings_dump tab (re-runs on Reload) ────────────────
     reload.value
     try:
-        holdings, load_error = pf.load_holdings(), None
+        holdings, load_error = await pf.aload_holdings(), None
     except Exception as e:  # shown on the page instead of a stack trace
         holdings, load_error = pd.DataFrame(), f"{type(e).__name__}: {e}"
     return holdings, load_error

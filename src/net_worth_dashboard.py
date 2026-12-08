@@ -1,3 +1,11 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "marimo",
+#     "pandas",
+#     "anywidget",
+# ]
+# ///
 import marimo
 
 __generated_with = "0.6.0"
@@ -5,7 +13,33 @@ app = marimo.App(width="full", html_head_file="heartbeat_head.html")
 
 
 @app.cell
-def __():
+async def __():
+    # In the browser (the static site, scripts/build_static.py) the notebook is
+    # all that was loaded, so fetch the app's own modules first. On a server
+    # they are already importable.
+    import sys
+
+    import marimo as _mo
+
+    if sys.platform == "emscripten":
+        from pyodide.http import pyfetch
+
+        _archive = await pyfetch(
+            str(_mo.notebook_location() / "public" / "findash_src.zip")
+        )
+        await _archive.unpack_archive(extract_dir="/findash")
+        sys.path.insert(0, "/findash")
+
+        from src.runtime import init_browser
+
+        await init_browser()  # the page's settings, which env() reads
+    ready = True
+    return (ready,)
+
+
+@app.cell
+def __(ready):
+    ready  # the modules are importable now
     import html
 
     import marimo as mo
@@ -64,20 +98,20 @@ def __(mo):
 
 
 @app.cell
-def __(mo, pd, pf, reload):
+async def __(mo, pd, pf, reload):
     # ── Load the Net Worth tab and holdings (re-runs on Reload) ────────────
     reload.value
     spreadsheet_name = pf.budget_spreadsheet_name()
     today = pd.Timestamp.today().normalize()
     try:
-        tabs = pf.load_net_worth_tabs(spreadsheet_name)
+        tabs = await pf.aload_net_worth_tabs(spreadsheet_name)
         load_error = None
     except Exception as e:  # shown on the page instead of a stack trace
         tabs, load_error = None, f"{type(e).__name__}: {e}"
     # Row-level holdings are optional: without them each account is just
     # its balance
     try:
-        holdings, holdings_error = pf.load_holdings(), None
+        holdings, holdings_error = await pf.aload_holdings(), None
     except Exception as e:
         holdings, holdings_error = pd.DataFrame(), f"{type(e).__name__}: {e}"
     return holdings, holdings_error, load_error, spreadsheet_name, tabs, today
