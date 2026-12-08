@@ -20,7 +20,6 @@ def __():
         kpi_row,
         kpi_tile,
         legend,
-        lines_svg,
         money,
         stacked_bars_svg,
         stat_tile,
@@ -39,7 +38,6 @@ def __():
         kpi_row,
         kpi_tile,
         legend,
-        lines_svg,
         mo,
         money,
         nav_html,
@@ -94,12 +92,6 @@ def __(mo, pd, pf, reload):
 def __(pf, reload, spreadsheet_name, today, load_error):
     # ── Optional extras: each leaves its section out if it can't be read ────
     reload.value
-    _year = pf.budget_year(spreadsheet_name, today)
-    previous_expenses = (
-        None
-        if load_error
-        else pf.load_previous_year_expenses(spreadsheet_name, _year, today)
-    )
     try:
         dividends = pf.parse_dividends(pf.load_dividends())
         dividends_error = None
@@ -109,7 +101,7 @@ def __(pf, reload, spreadsheet_name, today, load_error):
         projected_dividends = pf.load_projected_dividends()
     except Exception:
         projected_dividends = None
-    return dividends, dividends_error, previous_expenses, projected_dividends
+    return dividends, dividends_error, projected_dividends
 
 
 @app.cell
@@ -454,90 +446,6 @@ def __(
 
 
 @app.cell
-def __(budgets, everyday, mo, pf, previous_expenses):
-    # ── Pick what to compare with last year ─────────────────────────────────
-    ALL_SPENDING = "All spending"
-    _have_last_year = previous_expenses is not None and len(previous_expenses)
-    _categories = (
-        sorted(set(everyday["category"]) | set(previous_expenses["category"]))
-        if _have_last_year
-        else []
-    )
-    _groups = list(dict.fromkeys(budgets["group"])) + [pf.OTHER_GROUP]
-    trend_scope = mo.ui.dropdown(
-        options={
-            ALL_SPENDING: "",
-            **{f"{g} (group)": f"g:{g}" for g in _groups},
-            **{c: f"c:{c}" for c in _categories},
-        },
-        value=ALL_SPENDING,
-    )
-    return ALL_SPENDING, trend_scope
-
-
-@app.cell
-def __(
-    ALL_SPENDING,
-    PALETTE,
-    budgets,
-    everyday,
-    fold,
-    html,
-    legend,
-    lines_svg,
-    mo,
-    money,
-    month_labels,
-    months,
-    pf,
-    previous_expenses,
-    table,
-    trend_scope,
-):
-    # ── Year over year, month by month ──────────────────────────────────────
-    mo.stop(previous_expenses is None or not len(previous_expenses))
-    _kind, _, _name = trend_scope.value.partition(":")
-    _yoy = pf.monthly_year_over_year(
-        everyday,
-        previous_expenses,
-        budgets,
-        months,
-        group=_name if _kind == "g" else None,
-        category=_name if _kind == "c" else None,
-    )
-    _label = _name or ALL_SPENDING
-    _colors = [PALETTE[0], "#8a93a6"]
-    _chart = lines_svg(
-        month_labels,
-        {"This year": list(_yoy["this_year"]), "Last year": list(_yoy["last_year"])},
-        _colors,
-        dashed=("Last year",),
-    )
-    _rows = [
-        [
-            (m, "tk"),
-            (money(r.this_year), ""),
-            (money(r.last_year), ""),
-            (
-                money(r.this_year - r.last_year, signed=True),
-                "neg" if r.this_year > r.last_year else "pos",
-            ),
-        ]
-        for m, r in zip(month_labels, _yoy.itertuples())
-    ]
-    _this, _last = _yoy["this_year"].sum(), _yoy["last_year"].sum()
-    mo.Html(f"""
-    <div class="terminal">
-      <div class="t-section">Year over year · {html.escape(_label)} · {money(_this)} against {money(_last)}</div>
-      <div class="t-controls">{trend_scope}</div>
-      {legend(["This year", "Last year"], _colors)}
-      <div class="t-chart">{_chart}</div>
-      {fold(f"{len(_rows)} months", f"{money(_this - _last, signed=True)} against last year", table(["Month", "This year", "Last year", "Change"], _rows), "neg" if _this > _last else "pos")}
-    </div>""")
-    return
-
-
-@app.cell
 def __(
     include_one_offs,
     budgets,
@@ -624,7 +532,6 @@ def __(
     mo,
     money,
     pf,
-    previous_expenses,
     table,
     today,
 ):
@@ -657,14 +564,6 @@ def __(
             f"""
         <div class="t-section">{_month.strftime("%B")} against the {_n} month{"s" if _n > 1 else ""} before it</div>
         {fold(f"{len(_rows_m)} biggest changes", f"{money(_movers["change"].sum(), signed=True)} in total", table(["Category", _month.strftime("%b"), f"Average of previous {_n}", "Change", "%"], _rows_m))}"""
-        )
-    if previous_expenses is not None and len(previous_expenses):
-        _yoy = pf.year_over_year(expenses[expenses["date"] <= today], previous_expenses)
-        _rows_y = _rows(_yoy.head(10), "this_year", "last_year")
-        _blocks.append(
-            f"""
-        <div class="t-section">This year so far against the same stretch of last year</div>
-        {fold(f"{len(_rows_y)} biggest changes", f"{money(_yoy["change"].sum(), signed=True)} in total", table(["Category", "This year", "Last year", "Change", "%"], _rows_y))}"""
         )
     mo.stop(not _blocks)
     mo.Html(f"""
