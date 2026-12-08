@@ -636,6 +636,25 @@ def add_holdings_tabs(
     stocks["K2"].font = bt.TOTAL_FONT
     stocks["K3"] = projected
     stocks["K3"].number_format = bt.MONEY
+    return dividends
+
+
+def add_savings_log(wb, dividends: list, today: datetime.date, year: int, rng):
+    """Fill the Savings Log's hand-entered rows (B5:B7): dividends match this
+    year's ledger, interest and realized gain/loss are made up and grow with
+    the months elapsed."""
+    log = wb[bt.SAVINGS_LOG]
+    paid = sum(r[6] for r in dividends if r[1].year == year)
+    elapsed = today.month - 1 + today.day / 31 if today.year == year else 12
+    values = (
+        round(paid, 2),
+        round(elapsed * rng.uniform(95, 115), 2),
+        round(elapsed * rng.uniform(-40, 140), 2),
+    )
+    for offset, value in enumerate(values):
+        cell = log[f"B{5 + offset}"]
+        cell.value = value
+        cell.number_format = bt.MONEY
 
 
 def build_demo_workbook(
@@ -683,7 +702,8 @@ def build_demo_workbook(
     bank_rows = [row for _, row in data["bank"]]
     _write_table(wb.create_sheet(BANK_ACCOUNTS_TAB), BANK_COLUMNS, bank_rows,
                  money_cols=(3,))  # fmt: skip
-    add_holdings_tabs(wb, data["holdings"], today, year, rng)
+    dividends = add_holdings_tabs(wb, data["holdings"], today, year, rng)
+    add_savings_log(wb, dividends, today, year, rng)
     return wb
 
 
@@ -778,6 +798,14 @@ def add_cached_values(path: str) -> int:
     return filled
 
 
+def prior_year_path(out: str, year: int, earlier: int) -> str:
+    """The earlier year's file name: `out` with its year swapped, as the
+    dashboards look the sheet up ("Demo Budget - 2025")."""
+    if str(year) not in out:
+        raise SystemExit(f"--prior-years needs the year {year} in --out ({out!r})")
+    return out.replace(str(year), str(earlier))
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Write the demo household's budget sheet"
@@ -785,10 +813,26 @@ def main():
     parser.add_argument("--out", default="Demo Budget - 2026.xlsx")
     parser.add_argument("--today", help="YYYY-MM-DD; default today")
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument(
+        "--prior-years",
+        type=int,
+        default=0,
+        help="also write this many complete earlier years, each as its own file "
+        "(the Spending page's history and the year-over-year charts read them)",
+    )
     args = parser.parse_args()
     today = datetime.date.fromisoformat(args.today) if args.today else None
+    year = (today or datetime.date.today()).year
     build_demo_workbook(today, args.seed).save(args.out)
     print(f"Wrote {args.out} ({add_cached_values(args.out)} formula results stored)")
+    for back in range(1, args.prior_years + 1):
+        earlier = year - back
+        path = prior_year_path(args.out, year, earlier)
+        wb = build_demo_workbook(
+            datetime.date(earlier, 12, 31), args.seed + back, earlier
+        )
+        wb.save(path)
+        print(f"Wrote {path} ({add_cached_values(path)} formula results stored)")
 
 
 if __name__ == "__main__":
