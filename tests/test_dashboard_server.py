@@ -134,6 +134,7 @@ def test_both_notebooks_load_the_heartbeat_script():
         "finance_dashboard.py",
         "net_worth_dashboard.py",
         "investments_dashboard.py",
+        "spending_dashboard.py",
     ):
         assert 'html_head_file="heartbeat_head.html"' in (src / notebook).read_text()
 
@@ -156,6 +157,7 @@ class TestPwa:
             "/manifest.json",
             "/net-worth/manifest.json",
             "/investments/manifest.json",
+            "/spending/manifest.json",
         ):
             assert client.get(path).json()["short_name"] == "FinDash"
 
@@ -194,6 +196,7 @@ class TestDemoMode:
             "/manifest.json",
             "/net-worth/manifest.json",
             "/investments/manifest.json",
+            "/spending/manifest.json",
         ):
             assert client.get(path).json()["short_name"] == "FinDash Demo"
 
