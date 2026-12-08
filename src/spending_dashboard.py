@@ -231,7 +231,7 @@ def __(include_one_offs, mo, one_off_picker):
 
 
 @app.cell
-def __(PALETTE, everyday, mo, money, sp, stacked_bars_svg):
+def __(PALETTE, everyday, legend, mo, money, sp, stacked_bars_svg):
     # ── 1. The weekly pace ──────────────────────────────────────────────────
     _weekly = sp.weekly_spend(everyday, weeks=26)
     _labels = [f"{d:%b} {d.day}" for d in _weekly["week"]]
@@ -240,6 +240,7 @@ def __(PALETTE, everyday, mo, money, sp, stacked_bars_svg):
     mo.Html(f"""
     <div class="terminal">
       <div class="t-section">1 · Spending by week (last {len(_weekly)} weeks, Monday starts)</div>
+      {legend(["Spent", f"Typical week {money(_typical)}"], [PALETTE[0], "#8a93a6"])}
       <div class="t-chart">{stacked_bars_svg(_labels, {"Spent": list(_weekly["total"])}, PALETTE[:1], line=[_typical] * len(_labels), line_color="#8a93a6")}</div>
     </div>""")
     return
