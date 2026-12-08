@@ -231,7 +231,7 @@ def __(include_one_offs, mo, one_off_picker):
 
 
 @app.cell
-def __(PALETTE, everyday, mo, money, sp, stacked_bars_svg):
+def __(PALETTE, everyday, legend, mo, money, sp, stacked_bars_svg):
     # ── 1. The weekly pace ──────────────────────────────────────────────────
     _weekly = sp.weekly_spend(everyday, weeks=26)
     _labels = [f"{d:%b} {d.day}" for d in _weekly["week"]]
@@ -240,8 +240,8 @@ def __(PALETTE, everyday, mo, money, sp, stacked_bars_svg):
     mo.Html(f"""
     <div class="terminal">
       <div class="t-section">1 · Spending by week (last {len(_weekly)} weeks, Monday starts)</div>
+      {legend(["Spent", f"Typical week {money(_typical)}"], [PALETTE[0], "#8a93a6"])}
       <div class="t-chart">{stacked_bars_svg(_labels, {"Spent": list(_weekly["total"])}, PALETTE[:1], line=[_typical] * len(_labels), line_color="#8a93a6")}</div>
-      <div class="t-note">The grey line is the typical (median) week, {money(_typical)}. A scale that a few huge weeks would stretch is capped, and those bars show their full size.</div>
     </div>""")
     return
 
@@ -291,7 +291,6 @@ def __(fold, history, html, mo, money, sp, table):
     <div class="terminal">
       <div class="t-section">3 · Repeating charges and subscriptions</div>
       {fold(f"{len(_rows)} found", f"{money(_recurring['monthly'].sum())} a month, {money(_recurring['monthly'].sum() * 12)} a year", _body)}
-      <div class="t-note">A merchant charging about the same amount every month, quarter or year (one price change allowed). Worth a look for anything you no longer use.</div>
     </div>""")
     return
 
@@ -352,8 +351,33 @@ def __(budgets, everyday, mo, past_years, pd, pf):
 
 
 @app.cell
+def __(mo):
+    # How the table under the "Across the years" chart is cut
+    across_level = mo.ui.dropdown(
+        options={
+            "Groups": "group",
+            "Sub-categories": "category",
+            "Groups with sub-categories": "tree",
+        },
+        value="Groups with sub-categories",
+    )
+    across_min = mo.ui.dropdown(
+        options={
+            "Any change": 0,
+            "Over $25": 25,
+            "Over $100": 100,
+            "Over $250": 250,
+        },
+        value="Over $25",
+    )
+    return across_level, across_min
+
+
+@app.cell
 def __(
     PALETTE,
+    across_level,
+    across_min,
     budgets,
     everyday,
     fold,
@@ -407,23 +431,49 @@ def __(
         _colors,
         dashed=tuple(str(y) for y in _years if y != year),
     )
-    # Totals per group and year (the whole picture, whatever the scope)
-    _by_group = sp.yearly_by_group(
-        {
-            **{y: pf.with_groups(f, budgets) for y, f in past_years.items()},
-            year: pf.with_groups(everyday, budgets),
-        }
+    # The table: each year's total, and this year against the same months of the
+    # year before, by group and/or sub-category
+    _all = {
+        **{y: pf.with_groups(f, budgets) for y, f in past_years.items()},
+        year: pf.with_groups(everyday, budgets),
+    }
+    _cmp = sp.year_comparison(
+        _all, year, months_so_far, by=across_level.value, min_change=across_min.value
     )
-    _rows = [
-        [(html.escape(str(g)), "tk")]
-        + [(money(_by_group.loc[g, y]), "") for y in _years]
-        for g in _by_group.index
-    ]
-    _rows.append([("Total", "tk")] + [(money(_by_group[y].sum()), "") for y in _years])
-    _partial = (
-        f"{year} is year to date ({months_so_far} month{'' if months_so_far == 1 else 's'})"
-        if months_so_far < 12
-        else ""
+    _prior = max((y for y in _years if y < year), default=None)
+    _ytd = f"{year} YTD" if months_so_far < 12 else str(year)
+
+    def _change(value, pct):
+        if value != value:  # NaN: nothing to compare
+            return ("–", "")
+        cls = "neg" if value > 0 else "pos" if value < 0 else ""  # spending up is bad
+        sign = "+" if value > 0 else "−" if value < 0 else ""
+        text = f"{sign}{money(abs(value))}"
+        if pct == pct:
+            text += f" ({sign}{abs(pct) * 100:.0f}%)"
+        return (text, cls)
+
+    _rows = []
+    for _, r in _cmp.iterrows():
+        _name = html.escape(str(r["label"]))
+        if r["level"] == 1:
+            _name = f'<span style="padding-left:1.2rem;font-weight:400">{_name}</span>'
+        _row = [(_name, "tk" if r["level"] == 0 else "")]
+        _row += [(money(r[y]), "") for y in _years]
+        if _prior is not None:
+            _row += [(money(r["prior_same"]), ""), _change(r["change"], r["pct"])]
+        _rows.append(_row)
+    _heads = ["Group" if across_level.value == "group" else "Name"]
+    _heads += [_ytd if y == year else str(y) for y in _years]
+    if _prior is not None:
+        _heads += [f"{_prior} same months", "Change"]
+    _leaf = 0 if across_level.value == "group" else 1
+    _movers = _cmp[(_cmp["level"] == _leaf) | (across_level.value == "category")]
+    _movers = _movers[_movers["change"].notna()]
+    _headline = (
+        f"biggest change: {_movers.iloc[0]['label']} {_change(_movers.iloc[0]['change'], _movers.iloc[0]['pct'])[0]}"
+        if _prior is not None and len(_movers)
+        else " · ".join(f"{y}: {money(sum(_all[y]['my_share']))}" for y in _years)
     )
     mo.Html(f"""
     <div class="terminal">
@@ -431,8 +481,8 @@ def __(
       <div class="t-controls"><div><span class="t-control-label">Show</span>{trend_scope}</div></div>
       {legend([str(y) for y in _years], _colors)}
       <div class="t-chart">{_chart}</div>
-      <div class="t-note">Your share per month, one line per year (earlier years dashed).{' ' + _partial + '.' if _partial else ''} Earlier years' sub-categories are grouped by this year's Monthly Expenses tab, and every expense of theirs counts, one-offs included.</div>
-      {fold(f"{len(_rows) - 1} groups", " · ".join(f"{y}: {money(_by_group[y].sum())}" for y in _years), table(["Group"] + [str(y) for y in _years], _rows))}
+      <div class="t-controls"><div><span class="t-control-label">Table</span>{across_level}</div><div><span class="t-control-label">Show</span>{across_min}</div></div>
+      {fold(f"{len(_rows)} rows", _headline, table(_heads, _rows))}
     </div>""")
     return
 
@@ -576,7 +626,6 @@ def __(
         <div style="flex: 1 1 18rem;"><span class="t-control-label">Search</span>{query}</div>
       </div>
       {_fold}
-      <div class="t-note">Every expense in the chosen year's Expense Log, including any marked as one-offs (tagged). Your share of shared bills, the two halves added up.</div>
     </div>""")
     return
 

@@ -183,8 +183,6 @@ def __(PALETTE, ShareBar, html, mo, money, net_worth, nw_accounts, pf, table):
     <div class="terminal">
       <div class="t-section">Allocation · {net_worth.index[-1].strftime('%b')} · {money(by_category["value"].sum())} in assets</div>
       <div class="t-chart">{category_bar}</div>
-      <div class="t-note">Click a category, in the bar or its chip, to see its types, accounts and holdings below.
-      Real Estate is net of the mortgage; Liabilities aren't part of the split.</div>
       {table(["Category", "Value", "Share of assets"], _rows)}
     </div>""")
     return by_category, by_type, category_bar
