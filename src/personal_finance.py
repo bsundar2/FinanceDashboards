@@ -989,6 +989,215 @@ def allocation(
     return by_category.reset_index(drop=True), by_type
 
 
+# ── Diversification ─────────────────────────────────────────────────────────
+
+# Effective number of asset categories / of securities that earns full marks
+# on its part of the score
+MIX_TARGET = 3
+POSITIONS_TARGET = 15
+# The largest single stock (or other non-fund holding), as a share of all
+# securities: fine at or below the first, scoring nothing at the second
+TOP_OK, TOP_BAD = 0.10, 0.40
+# What each part counts for (re-spread over the parts that can be computed)
+DIVERSIFICATION_WEIGHTS = {"mix": 0.4, "spread": 0.25, "top": 0.15, "sectors": 0.2}
+# Effective number of sectors that earns full marks (the market's own
+# weights come to about 5), and the share of the securities that must have
+# sectors for the part to count at all
+SECTOR_TARGET = 5
+SECTOR_MIN_COVERAGE = 0.5
+
+# A broad fund is itself many holdings: it counts as this many equal ones
+# when measuring how spread out the securities are, and is left out of the
+# largest-position test
+BROAD_FUND_SLICES = 20
+BROAD_FUND_TICKERS = frozenset(
+    """VTI VOO VT VXUS VTV VUG VEA VWO ITOT IVV SPY SPLG SCHB SCHX SCHF SCHG SCHD
+    IXUS IEFA IEMG IWV IWB IJH QQQ BND AGG BNDX VBTLX VTSAX VFIAX VTIAX VTSMX
+    VTWAX VTTSX FXAIX FZROX FZILX FSKAX FTIHX FSPSX FSGGX FXNAX FBND SWTSX SWPPX
+    SWISX SWAGX""".split()
+)
+# Names that say so (a target-date fund, a total-market or S&P 500 index fund)
+_BROAD_FUND_NAME = re.compile(
+    r"target[- ]?(date|retirement)|total (stock )?market|total international"
+    r"|total bond|life ?path|life ?cycle|all[- ]world|s&p ?500|500 index|\bfreedom\b|\b20[2-6]0\b.*\bfund\b",
+    re.IGNORECASE,
+)
+
+
+def is_broad_fund(symbol: str, description: str = "") -> bool:
+    """Whether a holding is a broad-market fund (a listed ticker, or a name
+    like "Total Market Index" or "Target Retirement 2050") that is already
+    diversified, as against a single stock, a sector fund or a coin."""
+    return (
+        str(symbol).strip().upper() in BROAD_FUND_TICKERS
+        or _BROAD_FUND_NAME.search(str(description)) is not None
+    )
+
+
+def parse_sector_mix(text) -> dict[str, float]:
+    """A holdings_dump `Sector Mix` cell ("Technology:0.31|Energy:0.04") as a
+    dict of sector -> share; blank or malformed parts are skipped."""
+    mix = {}
+    for part in str(text or "").split("|"):
+        name, _, weight = part.rpartition(":")
+        try:
+            weight = float(weight)
+        except ValueError:
+            continue
+        if name.strip() and weight > 0:
+            mix[name.strip()] = mix.get(name.strip(), 0.0) + weight
+    return mix
+
+
+def sector_exposure(by_symbol: pd.Series, holdings: pd.DataFrame) -> pd.Series:
+    """The value of the given positions (by symbol) in each sector, largest
+    first, from holdings_dump's Sector Mix column: a stock is all in its
+    sector, a fund is spread by its weightings. What has no sectors (crypto,
+    bond funds, a 401(k) fund Yahoo doesn't know) is left out, so the total
+    is only what is classified. Empty without the column."""
+    if holdings.empty or "Sector Mix" not in holdings.columns:
+        return pd.Series(dtype=float)
+    mixes = {}
+    for symbol, text in zip(holdings["Symbol"].astype(str), holdings["Sector Mix"]):
+        if symbol not in mixes:
+            mixes[symbol] = parse_sector_mix(text)
+        elif not mixes[symbol]:
+            mixes[symbol] = parse_sector_mix(text)
+    exposure: dict[str, float] = {}
+    for symbol, value in by_symbol.items():
+        mix = mixes.get(str(symbol), {})
+        total = sum(mix.values())
+        # Weights over 1 are scaled down; under 1, the rest has no sector
+        scale = 1 / total if total > 1 else 1
+        for sector, weight in mix.items():
+            exposure[sector] = exposure.get(sector, 0.0) + value * weight * scale
+    return pd.Series(exposure, dtype=float).sort_values(ascending=False)
+
+
+def _effective_number(shares: pd.Series) -> float:
+    """1 / sum of squared shares: how many equal slices the split is worth
+    (4 equal slices = 4, one slice holding nearly everything = about 1)."""
+    return float(1 / (shares**2).sum())
+
+
+def _clamp(x: float) -> float:
+    return min(1.0, max(0.0, x))
+
+
+def diversification(
+    net_worth: pd.DataFrame, accounts: pd.DataFrame, holdings: pd.DataFrame
+) -> dict | None:
+    """A 0-100 score for how spread out your assets are, from the latest month.
+
+    Three parts, each 0-100:
+    - mix: the asset categories (cash, investments, retirement, real estate,
+      net of the mortgage) by their effective number, full marks at
+      MIX_TARGET equal slices.
+    - spread: the securities in Investments and Retirement (one per ticker,
+      across accounts; cash and accounts with no holdings left out) by their
+      effective number, full marks at POSITIONS_TARGET. A broad fund
+      (is_broad_fund) counts as BROAD_FUND_SLICES equal holdings.
+    - top: the largest holding that isn't a broad fund, as a share of all the
+      securities: full marks at TOP_OK or less, none at TOP_BAD or more.
+    - sectors: the effective number of sectors the classified securities are
+      in (sector_exposure, from holdings_dump's Sector Mix column), full
+      marks at SECTOR_TARGET. Securities with no sectors (crypto, bond funds,
+      unknown funds) are left out, and the part is too if they're more than
+      half of the securities (SECTOR_MIN_COVERAGE).
+    The score is their weighted average (DIVERSIFICATION_WEIGHTS), over the
+    parts that can be computed: without holdings, spread, top and sectors
+    drop out.
+
+    Returns None when there are no assets; otherwise {"score", "label",
+    "mix", "spread", "top" (each None when not computable),
+    "largest" (category, share), "top_holdings" ((symbol, share of
+    securities) of the biggest three that aren't broad funds),
+    "positions" (how many securities), "broad_share" (the securities in
+    broad funds), "sector_shares" ((sector, share of the classified
+    securities), largest first) and "sector_coverage" (the share of the
+    securities that has sectors)}."""
+    categories = allocation(accounts, net_worth)[0]
+    values = categories.set_index("category")["value"]
+    values = values[values > 0]
+    if values.empty:
+        return None
+    shares = values / values.sum()
+    parts = {
+        "mix": _clamp((_effective_number(shares) - 1) / (MIX_TARGET - 1)),
+        "spread": None,
+        "top": None,
+        "sectors": None,
+    }
+
+    top_holdings, positions, broad_share = [], 0, 0.0
+    sector_shares, sector_coverage = [], 0.0
+    rows = [
+        category_holdings(holdings, accounts, c)
+        for c in INVESTED
+        if c in set(accounts["Category"])
+    ]
+    if rows and not holdings.empty:
+        df = pd.concat(rows, ignore_index=True)
+        df = df[~df["Description"].isin([CASH_AND_OTHER, BALANCE_ONLY])]
+        df = df[df["Value"] > 0]
+        # A security held in several accounts is one position
+        key = df["Symbol"].where(df["Symbol"] != "", df["Description"])
+        by_symbol = df.groupby(key)["Value"].sum().sort_values(ascending=False)
+        names = df.groupby(key)["Description"].first()
+        positions = len(by_symbol)
+        if positions:
+            weights = by_symbol / by_symbol.sum()
+            broad = pd.Series(
+                [is_broad_fund(k, names[k]) for k in weights.index], index=weights.index
+            )
+            broad_share = float(weights[broad].sum())
+            # A broad fund is many equal holdings, not one
+            expanded = pd.concat(
+                [weights[~broad]]
+                + [weights[broad] / BROAD_FUND_SLICES] * BROAD_FUND_SLICES
+            )
+            parts["spread"] = _clamp(
+                (_effective_number(expanded) - 1) / (POSITIONS_TARGET - 1)
+            )
+            singles = weights[~broad]
+            biggest = singles.iloc[0] if len(singles) else 0.0
+            parts["top"] = _clamp(1 - (biggest - TOP_OK) / (TOP_BAD - TOP_OK))
+            top_holdings = [(str(k), float(v)) for k, v in singles.head(3).items()]
+
+            exposure = sector_exposure(by_symbol, holdings)
+            if exposure.sum() > 0:
+                sector_coverage = float(min(1.0, exposure.sum() / by_symbol.sum()))
+                sector_shares = [
+                    (str(k), float(v)) for k, v in (exposure / exposure.sum()).items()
+                ]
+                if sector_coverage >= SECTOR_MIN_COVERAGE:
+                    parts["sectors"] = _clamp(
+                        (_effective_number(exposure / exposure.sum()) - 1)
+                        / (SECTOR_TARGET - 1)
+                    )
+
+    used = {k: v for k, v in parts.items() if v is not None}
+    total_weight = sum(DIVERSIFICATION_WEIGHTS[k] for k in used)
+    score = (
+        sum(DIVERSIFICATION_WEIGHTS[k] * v for k, v in used.items()) / total_weight
+    ) * 100
+    return {
+        "score": score,
+        "label": (
+            "Well diversified"
+            if score >= 75
+            else "Moderately diversified" if score >= 50 else "Concentrated"
+        ),
+        **{k: None if v is None else v * 100 for k, v in parts.items()},
+        "largest": (str(shares.idxmax()), float(shares.max())),
+        "top_holdings": top_holdings,
+        "positions": positions,
+        "broad_share": broad_share,
+        "sector_shares": sector_shares,
+        "sector_coverage": sector_coverage,
+    }
+
+
 # ── Savings rate ────────────────────────────────────────────────────────────
 
 
