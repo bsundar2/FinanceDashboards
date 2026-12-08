@@ -20,9 +20,6 @@ services:
       # (optional: the Net Worth page falls back to balances without it)
       - key: HOLDINGS_SPREADSHEET_NAME
         value: RH_Sheets
-      # FinanceToSheets's P&L tracker and SplitwiseToSheets's spending
-      # dashboard, linked from the menu bar
+      # FinanceToSheets's P&L tracker, linked from the menu bar
       - key: PNL_DASHBOARD_URL
-        sync: false
-      - key: SPENDING_DASHBOARD_URL
         sync: false

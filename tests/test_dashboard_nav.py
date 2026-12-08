@@ -17,6 +17,7 @@ class TestNavLinks:
             ("Yearly Overview", "/", True, False),
             ("Net Worth", "/net-worth", False, False),
             ("Investments", "/investments", False, False),
+            ("Spending", "/spending", False, False),
         ]
 
     def test_swing_trading_link_appears_once_its_url_is_set(self, monkeypatch):
@@ -28,30 +29,25 @@ class TestNavLinks:
             True,
         ) in nav.nav_links(nav.OVERVIEW)
 
-    def test_spending_link_appears_once_its_url_is_set(self, monkeypatch):
-        monkeypatch.setenv("SPENDING_DASHBOARD_URL", "https://spending.example.com")
-        assert (
-            "Spending",
-            "https://spending.example.com",
-            False,
-            True,
-        ) in nav.nav_links(nav.OVERVIEW)
+    def test_spending_is_a_page_of_this_server(self, monkeypatch):
+        monkeypatch.delenv("SPENDING_DASHBOARD_URL", raising=False)
+        assert ("Spending", "/spending", True, False) in nav.nav_links(nav.SPENDING)
+        assert 'href="/spending"' in nav.nav_html(nav.OVERVIEW)
 
     def test_html_marks_the_current_page_and_escapes(self, monkeypatch):
-        monkeypatch.setenv("SPENDING_DASHBOARD_URL", "https://x.example/?a=1&b=2")
+        monkeypatch.setenv("INVESTMENTS_DASHBOARD_URL", "https://x.example/?a=1&b=2")
         monkeypatch.setenv("PNL_DASHBOARD_URL", "https://pnl.example.com")
         page = nav.nav_html(nav.OVERVIEW)
         assert '<a href="/" target="_top" class="active">Yearly Overview</a>' in page
         assert 'href="https://x.example/?a=1&amp;b=2"' in page
         assert ">Swing Trading<svg" in page
 
-    def test_separate_apps_get_the_external_icon(self, monkeypatch):
-        monkeypatch.setenv("SPENDING_DASHBOARD_URL", "https://spending.example.com")
+    def test_the_separate_app_gets_the_external_icon(self, monkeypatch):
         monkeypatch.setenv("PNL_DASHBOARD_URL", "https://pnl.example.com")
         page = nav.nav_html(nav.OVERVIEW)
-        assert page.count('class="t-nav-ext"') == 2
+        assert page.count('class="t-nav-ext"') == 1
         assert ">Yearly Overview</a>" in page
-        assert ">Net Worth</a>" in page
+        assert ">Spending</a>" in page
 
 
 class TestDemoTag:

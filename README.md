@@ -4,6 +4,8 @@ Dashboards over a yearly budget Google Sheet, built with [marimo](https://marimo
 
 - **Yearly Overview**: spending by category and month against budget, savings by month, net worth, and income and investment tiles.
 - **Net Worth**: your allocation by category, then its types, accounts by month and the securities each account holds.
+- **Investments**: every holding across the linked accounts, with its value, 1-day change and total change.
+- **Spending**: top merchants, the weekly pace, repeating charges and subscriptions, shared against solo spending, the biggest purchases and a search over every expense.
 - **Budget template**: a household budget spreadsheet (one person or a couple) whose labels the dashboards read.
 
 The dashboards read the sheet live, so any sheet built from the template (or the older layout `budget_migration` understands) works. The data in it comes from [SplitwiseToSheets](https://github.com/bsundar2/SplitwiseToSheets) (the Expense Logs) and [FinanceToSheets](https://github.com/bsundar2/FinanceToSheets) (account balances and holdings); both are optional, since you can fill the sheet by hand.
@@ -38,7 +40,7 @@ marimo run src/net_worth_dashboard.py   # Net Worth
 FINANCE_TOKEN=<any password> uvicorn --factory src.dashboard_server:create_app --port 2718
 ```
 
-A menu bar at the top of each page links them, plus FinanceToSheets's Swing Trading page and SplitwiseToSheets's Spending dashboard when `PNL_DASHBOARD_URL` and `SPENDING_DASHBOARD_URL` are set.
+A menu bar at the top of each page links them, plus FinanceToSheets's Swing Trading page when `PNL_DASHBOARD_URL` is set.
 
 ### Hosting on Render (one-time)
 
@@ -46,7 +48,7 @@ A menu bar at the top of each page links them, plus FinanceToSheets's Swing Trad
 1. Share the budget sheet with the service account (see Setup).
 2. In Render, sync the Blueprint, then on the `finance-dashboards` service:
    - **Environment → Secret Files**: add `gsheets_authentication.json` with the key file's contents. `GSHEETS_AUTH_FILE` already points at `/etc/secrets/gsheets_authentication.json`.
-   - **Environment**: set `FINANCE_TOKEN` to a long random password (e.g. `python -c "import secrets; print(secrets.token_urlsafe(32))"`) and keep it in your password manager. Set `PNL_DASHBOARD_URL` and `SPENDING_DASHBOARD_URL` to the other apps' URLs.
+   - **Environment**: set `FINANCE_TOKEN` to a long random password (e.g. `python -c "import secrets; print(secrets.token_urlsafe(32))"`) and keep it in your password manager. Set `PNL_DASHBOARD_URL` to the Swing Trading app's URL.
 3. Next year, change `BUDGET_SPREADSHEET_NAME` to the new spreadsheet's name, and share that one too.
 
 These pages load your finances on the server, so the password is all that stands between the public URL and your data.
