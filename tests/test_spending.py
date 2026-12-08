@@ -270,7 +270,9 @@ class TestYearly:
 class TestYearComparison:
     def _frames(self):
         def frame(rows):
-            return _expenses(rows).assign(category=lambda d: d["description"], group="Home")
+            return _expenses(rows).assign(
+                category=lambda d: d["description"], group="Home"
+            )
 
         a = frame(
             [
