@@ -160,6 +160,11 @@ def parse_expense_log(
         (i for i, cell in enumerate(header) if str(cell).strip() == "Splitwise ID"),
         None,
     )
+    # Optional too: which expenses were split with someone
+    split_column = next(
+        (i for i, cell in enumerate(header) if str(cell).strip() == "Split Type"),
+        None,
+    )
     rows = [
         {
             "date": _to_date(_cell(row, columns["date"])),
@@ -167,10 +172,15 @@ def parse_expense_log(
             "category": str(_cell(row, columns["category"])).strip(),
             "my_share": _to_number(_cell(row, columns["my_share"])),
             "splitwise_id": "" if id_column is None else _cell(row, id_column),
+            "split_type": (
+                ""
+                if split_column is None
+                else str(_cell(row, split_column)).strip().lower()
+            ),
         }
         for row in values[1:]
     ]
-    df = pd.DataFrame(rows, columns=[*columns, "splitwise_id"])
+    df = pd.DataFrame(rows, columns=[*columns, "splitwise_id", "split_type"])
     df = df.dropna(subset=["date"])
     df = df[(df["date"].dt.year == year) & (df["date"] <= today)].copy()
     df["key"] = [
@@ -1072,6 +1082,39 @@ def load_previous_year_expenses(
         )
         return parse_expense_logs(tabs, year - 1, today - pd.DateOffset(years=1))
     except Exception:  # optional: the page just leaves the comparison out
+        return None
+
+
+def history_years(budget_year_: int) -> list[int]:
+    """The earlier years the Spending page looks back over: HISTORY_YEARS
+    (comma separated, e.g. "2024,2025") when set, else just the year before.
+    Only years before the budget's own count, oldest first."""
+    raw = os.environ.get("HISTORY_YEARS", "").strip()
+    wanted = (
+        [int(y) for y in re.findall(r"(?:19|20)\d\d", raw)]
+        if raw
+        else [budget_year_ - 1]
+    )
+    return sorted({y for y in wanted if y < budget_year_})
+
+
+def load_year_expenses(
+    spreadsheet_name: str, budget_year_: int, year: int
+) -> pd.DataFrame | None:
+    """Every expense of an earlier year, from that year's budget sheet (the
+    name with its year swapped, "Budget - 2025"), or None when the sheet
+    can't be read (it must be shared with the service account too) or the
+    name has no year. Unlike load_previous_year_expenses() it isn't cut at
+    today's date: the whole year is the history."""
+    if str(budget_year_) not in spreadsheet_name:
+        return None
+    name = spreadsheet_name.replace(str(budget_year_), str(year))
+    try:
+        tabs = read_values_from_sheets(
+            [EXPENSE_LOG_TAB], name, (PARTNER_EXPENSE_LOG_TAB,)
+        )
+        return parse_expense_logs(tabs, year, pd.Timestamp(year=year, month=12, day=31))
+    except Exception:  # optional: the page just leaves that year out
         return None
 
 

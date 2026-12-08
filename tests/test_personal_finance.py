@@ -151,6 +151,18 @@ class TestParseExpenseLog:
     def test_share_is_my_owed(self, expenses):
         assert list(expenses["my_share"]) == [50, 40, 9000, -10, 60]
 
+    def test_split_type_is_kept_and_optional(self, expenses):
+        assert list(expenses["split_type"]) == [
+            "partner",
+            "self",
+            "self",
+            "partner",
+            "self",
+        ]
+        without = [row[:5] + row[6:] for row in EXPENSE_LOG[:2]]
+        out = pf.parse_expense_log(without, 2026, TODAY)
+        assert out["split_type"].tolist() == [""]
+
     def test_parses_text_dates_too(self):
         values = [
             EXPENSE_LOG[0],
@@ -1097,3 +1109,40 @@ class TestLoadProjectedDividends:
     def test_missing_tab_or_empty_cell_is_none(self, monkeypatch):
         assert self._load(monkeypatch, {}) is None
         assert self._load(monkeypatch, {"Stocks": [[], [], ["x"]]}) is None
+
+
+class TestHistory:
+    def test_history_years_default_is_last_year(self, monkeypatch):
+        monkeypatch.delenv("HISTORY_YEARS", raising=False)
+        assert pf.history_years(2026) == [2025]
+
+    def test_history_years_from_the_env_only_earlier_ones(self, monkeypatch):
+        monkeypatch.setenv("HISTORY_YEARS", "2025, 2023,2026,2030")
+        assert pf.history_years(2026) == [2023, 2025]
+
+    def test_load_year_expenses_reads_the_swapped_name_and_whole_year(
+        self, monkeypatch
+    ):
+        asked = []
+
+        def fake(tabs, name, optional=()):
+            asked.append(name)
+            return {
+                pf.EXPENSE_LOG_TAB: [
+                    EXPENSE_LOG[0],
+                    [_serial("2025-12-30"), 10, "Misc", "Late", "", "", "", 0, 10, -10],
+                ]
+            }
+
+        monkeypatch.setattr(pf, "read_values_from_sheets", fake)
+        df = pf.load_year_expenses("Budget - 2026", 2026, 2025)
+        assert asked == ["Budget - 2025"]
+        assert list(df["description"]) == ["Late"]  # not cut at today's date
+
+    def test_load_year_expenses_is_none_when_unreadable_or_unnamed(self, monkeypatch):
+        def boom(*a, **k):
+            raise RuntimeError("no such sheet")
+
+        monkeypatch.setattr(pf, "read_values_from_sheets", boom)
+        assert pf.load_year_expenses("Budget - 2026", 2026, 2025) is None
+        assert pf.load_year_expenses("Budget", 2026, 2025) is None

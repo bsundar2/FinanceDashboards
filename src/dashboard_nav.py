@@ -1,8 +1,7 @@
 """The menu bar at the top of each dashboard, linking the Yearly Overview,
-Net Worth and Investments pages, all served by src/dashboard_server.py, and the separate apps
-hosted elsewhere: Swing Trading (FinanceToSheets's P&L tracker) and Spending
-(SplitwiseToSheets's dashboard). A separate app is linked only when its URL
-env var is set.
+Net Worth, Investments and Spending pages, all served by src/dashboard_server.py,
+and Swing Trading (FinanceToSheets's P&L tracker), a separate app hosted
+elsewhere, linked only when its URL env var is set.
 
 Kept free of third-party imports."""
 
@@ -16,15 +15,15 @@ PNL = "pnl"
 SPENDING = "spending"
 
 # Defaults are the paths dashboard_server.py mounts each app at. Swing Trading
-# and Spending run elsewhere, so they have no link unless their URL is set.
+# runs elsewhere, so it has no link unless its URL is set.
 # The last field marks a separate app (its own data, outside the budget
 # sheet the Yearly Overview and Net Worth pages share), drawn with an arrow icon.
 _LINKS = [
     (OVERVIEW, "Yearly Overview", "FINANCE_DASHBOARD_URL", "/", False),
     (NET_WORTH, "Net Worth", "NET_WORTH_DASHBOARD_URL", "/net-worth", False),
     (INVESTMENTS, "Investments", "INVESTMENTS_DASHBOARD_URL", "/investments", False),
+    (SPENDING, "Spending", "SPENDING_DASHBOARD_URL", "/spending", False),
     (PNL, "Swing Trading", "PNL_DASHBOARD_URL", "", True),
-    (SPENDING, "Spending", "SPENDING_DASHBOARD_URL", "", True),
 ]
 
 # An arrow out of a box (the usual "external" mark), in the link's color.

@@ -40,6 +40,9 @@
   [data-testid="loading-indicator"] .running-app-icon { display: none; }
   [data-testid="loading-indicator"] .money-loader,
   [data-testid="loading-indicator"] .money-loader svg { width: 100%; height: 100%; }
+  /* marimo's toasts ("Reconnected" and the like) show their close button only on
+     hover, which a phone never does: keep it visible */
+  [toast-close] { opacity: 1 !important; padding: 0.5rem !important; }
   @keyframes t-appear { from { opacity: 0; } to { opacity: 1; } }
   .money-loader { display: flex; justify-content: center; }
   .money-loader .bill {
@@ -101,7 +104,17 @@
         ind.appendChild(box);
       });
     }
-    new MutationObserver(swap).observe(document.documentElement, { childList: true, subtree: true });
+    // "Reconnected" toasts are only news for a moment; close them after 3 seconds
+    function tidyToasts() {
+      document.querySelectorAll("[toast-close]").forEach(function (close) {
+        var toast = close.closest("li, [role=status]");
+        if (!toast || toast.dataset.tidy || !/^\s*Reconnected/.test(toast.textContent)) return;
+        toast.dataset.tidy = "1";
+        setTimeout(function () { close.click(); }, 3000);
+      });
+    }
+    new MutationObserver(function () { swap(); tidyToasts(); }).observe(document.documentElement, { childList: true, subtree: true });
     swap();
+    tidyToasts();
   })();
 </script>
