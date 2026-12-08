@@ -1122,6 +1122,7 @@ class TestDiversification:
     def test_broad_funds_by_ticker_or_name(self):
         assert pf.is_broad_fund("vti")
         assert pf.is_broad_fund("XYZ", "Vanguard Target Retirement 2050 Fund")
+        assert pf.is_broad_fund("XYZ", "BlackRock LifePath Index 2055 Fund")
         assert pf.is_broad_fund("XYZ", "Zero Total Market Index")
         assert not pf.is_broad_fund("NVDA", "Nvidia")
         assert not pf.is_broad_fund("GLD", "SPDR Gold Trust")

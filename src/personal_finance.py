@@ -1019,7 +1019,7 @@ BROAD_FUND_TICKERS = frozenset(
 # Names that say so (a target-date fund, a total-market or S&P 500 index fund)
 _BROAD_FUND_NAME = re.compile(
     r"target[- ]?(date|retirement)|total (stock )?market|total international"
-    r"|total bond|all[- ]world|s&p ?500|500 index|\bfreedom\b|\b20[2-6]0\b.*\bfund\b",
+    r"|total bond|life ?path|life ?cycle|all[- ]world|s&p ?500|500 index|\bfreedom\b|\b20[2-6]0\b.*\bfund\b",
     re.IGNORECASE,
 )
 
