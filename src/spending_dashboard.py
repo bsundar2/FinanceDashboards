@@ -296,27 +296,6 @@ def __(fold, history, html, mo, money, sp, table):
 
 
 @app.cell
-def __(everyday, fold, html, mo, money, sp, table):
-    # ── 4. The biggest purchases ────────────────────────────────────────────
-    _biggest = sp.biggest_expenses(everyday, n=15)
-    _rows = [
-        [
-            (f"{r['date']:%b %-d}", ""),
-            (html.escape(r["description"]), "tk"),
-            (html.escape(r["category"]), ""),
-            (money(r["my_share"]), ""),
-        ]
-        for r in _biggest.to_dict("records")
-    ]
-    mo.Html(f"""
-    <div class="terminal">
-      <div class="t-section">4 · Biggest purchases</div>
-      {fold(f"{len(_rows)} expenses", f"{money(_biggest['my_share'].sum())} in total", table(["Date", "Description", "Category", "Your share"], _rows))}
-    </div>""")
-    return
-
-
-@app.cell
 def __(fold, html, include_one_offs, mo, money, one_offs, table):
     # ── The expenses marked as one-offs ─────────────────────────────────────
     mo.stop(one_offs.empty)
@@ -338,34 +317,127 @@ def __(fold, html, include_one_offs, mo, money, one_offs, table):
 
 
 @app.cell
-def __(expenses, fold, html, mo, money, query, sp, table):
-    # ── 5. Search every expense ─────────────────────────────────────────────
-    _found = sp.search(expenses, query.value)
+def __(expenses, mo, pd, pf, workbook):
+    # ── 4. Browse the expenses: filter by group and sub-category, search, sort ─
+    # Groups come from the Monthly Expenses tab; without it, only sub-categories
+    try:
+        _budgets = pf.parse_category_budgets(workbook[pf.MONTHLY_EXPENSES_TAB])
+    except Exception:
+        _budgets = pd.DataFrame(columns=["category", "group", "monthly_budget"])
+    grouped = pf.with_groups(expenses, _budgets)
+    ALL = "All"
+    _order = list(dict.fromkeys(_budgets["group"])) + [pf.OTHER_GROUP]
+    _present = set(grouped["group"])
+    group_pick = mo.ui.dropdown(
+        options=[ALL] + [g for g in _order if g in _present], value=ALL
+    )
+    sort_pick = mo.ui.dropdown(
+        options=["Biggest first", "Newest first"], value="Biggest first"
+    )
+    limit_pick = mo.ui.dropdown(
+        options={"Top 25": 25, "Top 100": 100, "Top 500": 500}, value="Top 25"
+    )
+    return ALL, group_pick, grouped, limit_pick, sort_pick
+
+
+@app.cell
+def __(ALL, group_pick, grouped, mo):
+    # The sub-categories of the chosen group, biggest spend first. Made apart
+    # from the results so changing the search doesn't reset it.
+    _in_group = (
+        grouped
+        if group_pick.value == ALL
+        else grouped[grouped["group"] == group_pick.value]
+    )
+    category_pick = mo.ui.dropdown(
+        options=[ALL]
+        + list(
+            _in_group.groupby("category")["my_share"]
+            .sum()
+            .sort_values(ascending=False)
+            .index
+        ),
+        value=ALL,
+    )
+    return (category_pick,)
+
+
+@app.cell
+def __(
+    ALL,
+    category_pick,
+    fold,
+    group_pick,
+    grouped,
+    html,
+    limit_pick,
+    mo,
+    money,
+    one_offs,
+    query,
+    sort_pick,
+    sp,
+    table,
+):
+    if category_pick.value != ALL:
+        _categories = [category_pick.value]
+    elif group_pick.value != ALL:
+        _categories = list(
+            grouped.loc[grouped["group"] == group_pick.value, "category"].unique()
+        )
+    else:
+        _categories = None
+    _shown, _count, _total = sp.browse(
+        grouped,
+        categories=_categories,
+        query=query.value,
+        newest_first=sort_pick.value == "Newest first",
+        limit=limit_pick.value,
+    )
+    _marked = set(one_offs["key"])
     _rows = [
         [
             (f"{r['date']:%b %-d, %Y}", ""),
-            (html.escape(r["description"]), "tk"),
+            (
+                html.escape(r["description"])
+                + (
+                    ' <span class="t-kpi-sub">one-off</span>'
+                    if r["key"] in _marked
+                    else ""
+                ),
+                "tk",
+            ),
             (html.escape(r["category"]), ""),
-            (money(r["my_share"]), ""),
+            (money(r["my_share"]), "neg" if r["my_share"] < 0 else ""),
         ]
-        for r in _found.to_dict("records")
+        for r in _shown.to_dict("records")
     ]
-    _result = (
-        fold(
-            f"{len(_rows)} matches",
-            f"{money(_found['my_share'].sum())} in total",
-            table(["Date", "Description", "Category", "Your share"], _rows),
-        )
+    _filtered = bool(query.value.strip()) or _categories is not None
+    _what = "matches" if _filtered else "expenses"
+    _body = (
+        table(["Date", "Description", "Category", "Your share"], _rows)
         if _rows
-        else '<div class="t-note">'
-        + ("No match." if query.value.strip() else "Type to look an expense up.")
-        + "</div>"
+        else '<div class="t-note">No expense matches.</div>'
     )
+    # Open, unlike the other folds: this is what you came here to read
+    _fold = fold(
+        f"{_count:,} {_what}"
+        + (f", showing {len(_rows):,}" if _count > len(_rows) else ""),
+        f"{money(_total)} in total",
+        _body,
+    ).replace("<details", "<details open", 1)
     mo.Html(f"""
     <div class="terminal">
-      <div class="t-section">5 · Find an expense</div>
-      <div class="t-controls"><div style="flex: 1 1 22rem;">{query}</div></div>
-      {_result}
+      <div class="t-section">4 · Browse expenses</div>
+      <div class="t-controls">
+        <div><span class="t-control-label">Group</span>{group_pick}</div>
+        <div><span class="t-control-label">Sub-category</span>{category_pick}</div>
+        <div><span class="t-control-label">Sort</span>{sort_pick}</div>
+        <div><span class="t-control-label">Show</span>{limit_pick}</div>
+        <div style="flex: 1 1 18rem;"><span class="t-control-label">Search</span>{query}</div>
+      </div>
+      {_fold}
+      <div class="t-note">Every expense in the Expense Log, including any marked as one-offs (tagged). Your share of shared bills, the two halves added up.</div>
     </div>""")
     return
 
