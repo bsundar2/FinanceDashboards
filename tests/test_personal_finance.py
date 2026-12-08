@@ -151,6 +151,18 @@ class TestParseExpenseLog:
     def test_share_is_my_owed(self, expenses):
         assert list(expenses["my_share"]) == [50, 40, 9000, -10, 60]
 
+    def test_split_type_is_kept_and_optional(self, expenses):
+        assert list(expenses["split_type"]) == [
+            "partner",
+            "self",
+            "self",
+            "partner",
+            "self",
+        ]
+        without = [row[:5] + row[6:] for row in EXPENSE_LOG[:2]]
+        out = pf.parse_expense_log(without, 2026, TODAY)
+        assert out["split_type"].tolist() == [""]
+
     def test_parses_text_dates_too(self):
         values = [
             EXPENSE_LOG[0],

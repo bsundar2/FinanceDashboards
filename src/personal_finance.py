@@ -160,6 +160,11 @@ def parse_expense_log(
         (i for i, cell in enumerate(header) if str(cell).strip() == "Splitwise ID"),
         None,
     )
+    # Optional too: which expenses were split with someone
+    split_column = next(
+        (i for i, cell in enumerate(header) if str(cell).strip() == "Split Type"),
+        None,
+    )
     rows = [
         {
             "date": _to_date(_cell(row, columns["date"])),
@@ -167,10 +172,15 @@ def parse_expense_log(
             "category": str(_cell(row, columns["category"])).strip(),
             "my_share": _to_number(_cell(row, columns["my_share"])),
             "splitwise_id": "" if id_column is None else _cell(row, id_column),
+            "split_type": (
+                ""
+                if split_column is None
+                else str(_cell(row, split_column)).strip().lower()
+            ),
         }
         for row in values[1:]
     ]
-    df = pd.DataFrame(rows, columns=[*columns, "splitwise_id"])
+    df = pd.DataFrame(rows, columns=[*columns, "splitwise_id", "split_type"])
     df = df.dropna(subset=["date"])
     df = df[(df["date"].dt.year == year) & (df["date"] <= today)].copy()
     df["key"] = [
