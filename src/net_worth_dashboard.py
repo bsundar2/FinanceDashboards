@@ -20,7 +20,6 @@ def __():
         legend,
         money,
         stacked_bars_svg,
-        stat_tile,
         table,
     )
     from src.finance_widgets import ShareBar
@@ -39,7 +38,6 @@ def __():
         pd,
         pf,
         stacked_bars_svg,
-        stat_tile,
         table,
     )
 
@@ -186,97 +184,6 @@ def __(PALETTE, ShareBar, html, mo, money, net_worth, nw_accounts, pf, table):
       {table(["Category", "Value", "Share of assets"], _rows)}
     </div>""")
     return by_category, by_type, category_bar
-
-
-@app.cell
-def __(
-    fold,
-    html,
-    holdings,
-    holdings_error,
-    mo,
-    net_worth,
-    nw_accounts,
-    pf,
-    stat_tile,
-    table,
-):
-    # ── Diversification: how the assets are spread, as shares ───────────────
-    _d = pf.diversification(net_worth, nw_accounts, holdings)
-    mo.stop(_d is None)
-    _top = ", ".join(f"{html.escape(s)} {w:.0%}" for s, w in _d["top_holdings"])
-    _tiles = [
-        stat_tile(
-            "Largest category",
-            f"{_d['mix'][0][1]:.0%}",
-            f"{html.escape(_d['mix'][0][0])}, of assets",
-            "amb",
-        ),
-        stat_tile(
-            "Securities",
-            str(_d["positions"]) if _d["positions"] else "–",
-            "one per ticker" if _d["positions"] else "no holdings",
-            "amb",
-        ),
-        stat_tile(
-            "Largest holding",
-            f"{_d['top_holdings'][0][1]:.0%}" if _d["top_holdings"] else "–",
-            (
-                f"{html.escape(_d['top_holdings'][0][0])}, of securities"
-                if _d["top_holdings"]
-                else "no single stocks"
-            ),
-            "amb",
-        ),
-        stat_tile(
-            "In broad funds",
-            f"{_d['broad_share']:.0%}" if _d["positions"] else "–",
-            "of securities",
-            "amb",
-        ),
-        stat_tile(
-            "Largest sector",
-            f"{_d['sector_shares'][0][1]:.0%}" if _d["sector_shares"] else "–",
-            (
-                f"{html.escape(_d['sector_shares'][0][0])}, of classified securities"
-                if _d["sector_shares"]
-                else "no sector data"
-            ),
-            "amb",
-        ),
-    ]
-    _sectors = (
-        fold(
-            f"{len(_d['sector_shares'])} sectors",
-            f"{_d['sector_coverage']:.0%} of securities classified",
-            table(
-                ["Sector", "Share of classified"],
-                [
-                    [(html.escape(n), "tk"), (f"{w:.1%}", "")]
-                    for n, w in _d["sector_shares"]
-                ],
-            ),
-        )
-        if _d["sector_shares"]
-        else ""
-    )
-    _note = (
-        f"Couldn't read holdings_dump ({html.escape(holdings_error)}), so the security shares are left out."
-        if holdings_error
-        else (
-            "No holdings found, so the security shares are left out."
-            if _d["positions"] == 0
-            else f"Biggest single holdings: {_top or 'none'}. Broad-market funds (listed tickers, target-date and total-market or S&P 500 index funds) aren't counted as single holdings. Sectors are Yahoo's, from holdings_dump's Sector Mix (a fund is spread by its weightings); crypto, bond funds and unknown funds have none and are left out."
-        )
-    )
-    mo.Html(f"""
-    <div class="terminal">
-      <div class="t-section">Diversification · {net_worth.index[-1].strftime('%b')}</div>
-      <div class="t-kpis t-kpis-3">{"".join(_tiles)}</div>
-      <div class="t-note">{_note}</div>
-      {_sectors}
-    </div>""")
-    return
 
 
 @app.cell

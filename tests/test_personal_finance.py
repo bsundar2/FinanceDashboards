@@ -1,6 +1,7 @@
 import pandas as pd
 import pytest
 
+from src import investments as inv
 from src import personal_finance as pf
 
 TODAY = pd.Timestamp("2026-03-15")
@@ -1111,14 +1112,21 @@ class TestLoadProjectedDividends:
         assert self._load(monkeypatch, {"Stocks": [[], [], ["x"]]}) is None
 
 
-class TestDiversification:
-    @pytest.fixture
-    def inputs(self):
-        return (
-            pf.parse_net_worth(OLD_NET_WORTH, MONTHS),
-            pf.net_worth_accounts(OLD_NET_WORTH, MONTHS),
-        )
+def _positions(symbols, values, descriptions=None):
+    holdings = pd.DataFrame(
+        {
+            "Institution": "Robinhood",
+            "Account Name": "Individual",
+            "Symbol": symbols,
+            "Description": descriptions or [f"{s} Inc" for s in symbols],
+            "Shares": 1,
+            "Market Value": values,
+        }
+    )
+    return inv.positions(holdings), holdings
 
+
+class TestDiversification:
     def test_broad_funds_by_ticker_or_name(self):
         assert pf.is_broad_fund("vti")
         assert pf.is_broad_fund("XYZ", "Vanguard Target Retirement 2050 Fund")
@@ -1128,89 +1136,28 @@ class TestDiversification:
         assert not pf.is_broad_fund("GLD", "SPDR Gold Trust")
         assert not pf.is_broad_fund("BTC", "Bitcoin")
 
-    def test_shares_from_categories_and_securities(self, inputs):
-        net_worth, accounts = inputs
-        d = pf.diversification(net_worth, accounts, OLD_HOLDINGS)
+    def test_shares_of_the_securities(self):
+        d = pf.diversification(inv.positions(OLD_HOLDINGS), OLD_HOLDINGS)
 
-        # Categories 10 / 225 / 340 / 220 of 795, largest first
-        assert d["mix"][0] == ("Retirement", pytest.approx(340 / 795))
-        assert sum(w for _, w in d["mix"]) == pytest.approx(1)
-        # Five securities (cash and the I-Bonds row aren't), the fund held
-        # in two retirement sources counted once, 560 in all. VTI, the S&P 500
-        # and Zero Total funds are broad: 390 of 560
-        assert d["positions"] == 5
-        assert d["broad_share"] == pytest.approx(390 / 560)
-        # The biggest single holding is NVDA, 150 of 560 = 27%
-        assert d["top_holdings"][0] == ("NVDA", pytest.approx(150 / 560))
+        # Six securities, the fund held in two sources counted once, 566 in
+        # all. VTI, the S&P 500 and Zero Total funds are broad: 390 of 566
+        assert d["positions"] == 6
+        assert d["broad_share"] == pytest.approx(390 / 566)
+        # The biggest single holding is NVDA, 150 of 566
+        assert d["top_holdings"][0] == ("NVDA", pytest.approx(150 / 566))
         # No Sector Mix column, so no sectors
         assert d["sector_shares"] == [] and d["sector_coverage"] == 0
 
-    def test_a_broad_fund_is_not_a_concentrated_position(self):
-        values = [
-            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
-            ["", "Brokerage", "ETF", "Robinhood", 100, 100, 100],
-            ["Subtotal – Investments", "", "", "", 100, 100, 100],
-            ["NET WORTH", "", "", "", 100, 100, 100],
-        ]
+    def test_a_broad_fund_is_not_a_single_holding(self):
+        fund = pf.diversification(*_positions(["VTI"], [100], ["Total Market"]))
+        stock = pf.diversification(*_positions(["NVDA"], [100], ["Nvidia"]))
 
-        def run(symbol, description):
-            holdings = pd.DataFrame(
-                {
-                    "Institution": ["Robinhood"],
-                    "Account Name": ["Individual"],
-                    "Symbol": [symbol],
-                    "Description": [description],
-                    "Shares": [1],
-                    "Market Value": [100],
-                }
-            )
-            return pf.diversification(
-                pf.parse_net_worth(
-                    values
-                    + [
-                        [f"Subtotal – {k}", "", "", "", 0, 0, 0]
-                        for k in (
-                            "Checking",
-                            "Retirement",
-                            "Real Estate",
-                            "Liabilities",
-                        )
-                    ],
-                    MONTHS,
-                ),
-                pf.net_worth_accounts(values, MONTHS),
-                holdings,
-            )
-
-        fund, stock = run("VTI", "Total Market"), run("NVDA", "Nvidia")
         assert fund["top_holdings"] == [] and fund["broad_share"] == 1
         assert stock["top_holdings"] == [("NVDA", 1.0)] and stock["broad_share"] == 0
 
-    def test_without_holdings_there_are_no_security_shares(self, inputs):
-        net_worth, accounts = inputs
-        d = pf.diversification(net_worth, accounts, pd.DataFrame())
-
-        assert d["positions"] == 0 and d["top_holdings"] == []
-        assert d["mix"][0][0] == "Retirement"
-
-    def test_no_assets_has_no_shares(self):
-        values = [
-            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
-            ["Subtotal – Investments", "", "", "", 0, 0, 0],
-            ["Subtotal – Checking & Savings", "", "", "", 0, 0, 0],
-            ["Subtotal – Retirement", "", "", "", 0, 0, 0],
-            ["Subtotal – Real Estate", "", "", "", 0, 0, 0],
-            ["Subtotal – Liabilities", "", "", "", 0, 0, 0],
-            ["NET WORTH", "", "", "", 0, 0, 0],
-        ]
-        assert (
-            pf.diversification(
-                pf.parse_net_worth(values, MONTHS),
-                pf.net_worth_accounts(values, MONTHS),
-                pd.DataFrame(),
-            )
-            is None
-        )
+    def test_nothing_with_a_value_has_no_shares(self):
+        assert pf.diversification(inv.positions(pd.DataFrame()), pd.DataFrame()) is None
+        assert pf.diversification(*_positions(["A"], [0])) is None
 
 
 class TestSectorMix:
@@ -1243,32 +1190,10 @@ class TestSectorMix:
 
 class TestDiversificationSectors:
     def _run(self, sector_mixes):
-        values = [
-            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
-            ["", "Brokerage", "Stocks", "Robinhood", 400, 400, 400],
-            ["Subtotal – Investments", "", "", "", 400, 400, 400],
-            ["NET WORTH", "", "", "", 400, 400, 400],
-        ] + [
-            [f"Subtotal – {k}", "", "", "", 0, 0, 0]
-            for k in ("Checking", "Retirement", "Real Estate", "Liabilities")
-        ]
         symbols = list(sector_mixes)
-        holdings = pd.DataFrame(
-            {
-                "Institution": "Robinhood",
-                "Account Name": "Individual",
-                "Symbol": symbols,
-                "Description": [f"{s} Inc" for s in symbols],
-                "Shares": 1,
-                "Market Value": 100,
-                "Sector Mix": [sector_mixes[s] for s in symbols],
-            }
-        )
-        return pf.diversification(
-            pf.parse_net_worth(values, MONTHS),
-            pf.net_worth_accounts(values, MONTHS),
-            holdings,
-        )
+        positions, holdings = _positions(symbols, [100] * len(symbols))
+        holdings["Sector Mix"] = [sector_mixes[s] for s in symbols]
+        return pf.diversification(positions, holdings)
 
     def test_sector_shares_and_coverage(self):
         one = self._run({s: "Technology:1" for s in "ABCD"})

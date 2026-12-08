@@ -1057,65 +1057,43 @@ def sector_exposure(by_symbol: pd.Series, holdings: pd.DataFrame) -> pd.Series:
     return pd.Series(exposure, dtype=float).sort_values(ascending=False)
 
 
-def diversification(
-    net_worth: pd.DataFrame, accounts: pd.DataFrame, holdings: pd.DataFrame
-) -> dict | None:
-    """How spread out your assets are, as shares, from the latest month.
+def diversification(positions: pd.DataFrame, holdings: pd.DataFrame) -> dict | None:
+    """How spread out the securities are, as shares of their value.
 
-    Returns None when there are no assets; otherwise {"mix" ((category, share
-    of assets), largest first), "top_holdings" ((symbol, share of securities)
-    of the biggest three that aren't broad funds, see is_broad_fund),
-    "positions" (how many securities, one per ticker across Investments and
-    Retirement; cash and accounts with no holdings are left out),
-    "broad_share" (the securities in broad funds), "sector_shares" ((sector,
-    share of the classified securities), largest first, from holdings_dump's
-    Sector Mix column) and "sector_coverage" (the share of the securities
-    that has sectors; crypto, bond funds and unknown funds have none and are
-    left out of the shares)}."""
-    categories = allocation(accounts, net_worth)[0]
-    values = categories.set_index("category")["value"]
-    values = values[values > 0]
-    if values.empty:
+    `positions` is investments.positions() (or any part of it, such as one
+    account's rows) and `holdings` the raw holdings_dump, which has the
+    Sector Mix column. Returns None when nothing has a value; otherwise
+    {"top_holdings" ((symbol, share of the securities) of the biggest three
+    that aren't broad funds, see is_broad_fund), "positions" (how many
+    securities, one per ticker across accounts), "broad_share" (the share in
+    broad funds), "sector_shares" ((sector, share of the classified
+    securities), largest first, from the Sector Mix column) and
+    "sector_coverage" (the share of the securities that has sectors; crypto,
+    bond funds and unknown funds have none and are left out of the shares)}."""
+    df = positions[positions["Value"] > 0]
+    if df.empty:
         return None
-    shares = (values / values.sum()).sort_values(ascending=False)
+    # A security held in several accounts is one position
+    key = df["Symbol"].where(df["Symbol"] != "", df["Description"])
+    by_symbol = df.groupby(key)["Value"].sum().sort_values(ascending=False)
+    names = df.groupby(key)["Description"].first()
+    weights = by_symbol / by_symbol.sum()
+    broad = pd.Series(
+        [is_broad_fund(k, names[k]) for k in weights.index], index=weights.index
+    )
+    singles = weights[~broad]
 
-    top_holdings, positions, broad_share = [], 0, 0.0
     sector_shares, sector_coverage = [], 0.0
-    rows = [
-        category_holdings(holdings, accounts, c)
-        for c in INVESTED
-        if c in set(accounts["Category"])
-    ]
-    if rows and not holdings.empty:
-        df = pd.concat(rows, ignore_index=True)
-        df = df[~df["Description"].isin([CASH_AND_OTHER, BALANCE_ONLY])]
-        df = df[df["Value"] > 0]
-        # A security held in several accounts is one position
-        key = df["Symbol"].where(df["Symbol"] != "", df["Description"])
-        by_symbol = df.groupby(key)["Value"].sum().sort_values(ascending=False)
-        names = df.groupby(key)["Description"].first()
-        positions = len(by_symbol)
-        if positions:
-            weights = by_symbol / by_symbol.sum()
-            broad = pd.Series(
-                [is_broad_fund(k, names[k]) for k in weights.index], index=weights.index
-            )
-            broad_share = float(weights[broad].sum())
-            singles = weights[~broad]
-            top_holdings = [(str(k), float(v)) for k, v in singles.head(3).items()]
-
-            exposure = sector_exposure(by_symbol, holdings)
-            if exposure.sum() > 0:
-                sector_coverage = float(min(1.0, exposure.sum() / by_symbol.sum()))
-                sector_shares = [
-                    (str(k), float(v)) for k, v in (exposure / exposure.sum()).items()
-                ]
-
+    exposure = sector_exposure(by_symbol, holdings)
+    if exposure.sum() > 0:
+        sector_coverage = float(min(1.0, exposure.sum() / by_symbol.sum()))
+        sector_shares = [
+            (str(k), float(v)) for k, v in (exposure / exposure.sum()).items()
+        ]
     return {
-        "mix": [(str(k), float(v)) for k, v in shares.items()],
-        "top_holdings": top_holdings,
-        "positions": positions,
-        "broad_share": broad_share,
+        "top_holdings": [(str(k), float(v)) for k, v in singles.head(3).items()],
+        "positions": len(by_symbol),
+        "broad_share": float(weights[broad].sum()),
         "sector_shares": sector_shares,
         "sector_coverage": sector_coverage,
     }
