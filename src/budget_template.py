@@ -28,6 +28,7 @@ kept exactly as they were, so it reads both layouts."""
 
 import argparse
 import calendar
+import csv
 import datetime
 from dataclasses import dataclass, field
 
@@ -1223,12 +1224,49 @@ def build_workbook(spec: BudgetSpec) -> Workbook:
     return wb
 
 
+def categories_from_csv(path) -> list[Category]:
+    """The categories a budget plan lists (the CSV the Budget Planner page
+    downloads: group, category, yearly_budget, and optionally in_totals as
+    yes/no), grouped as the template needs them: a group's categories are
+    kept together, groups in the order they first appear."""
+    with open(path, newline="", encoding="utf-8-sig") as file:
+        rows = list(csv.DictReader(file))
+    missing = {"group", "category", "yearly_budget"} - set(rows[0] if rows else {})
+    if missing or not rows:
+        raise ValueError(
+            "The plan needs a header with group, category and yearly_budget"
+        )
+    by_group: dict[str, list[Category]] = {}
+    for row in rows:
+        name = row["category"].strip()
+        if not name:
+            continue
+        in_totals = row.get("in_totals", "yes").strip().lower() not in ("no", "false")
+        by_group.setdefault(row["group"].strip(), []).append(
+            Category(
+                row["group"].strip(),
+                name,
+                float((row["yearly_budget"] or "0").replace(",", "").lstrip("$")),
+                in_totals,
+            )
+        )
+    return [category for group in by_group.values() for category in group]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Write the blank budget template")
     parser.add_argument("--out", default="Budget Template.xlsx")
     parser.add_argument("--year", type=int, default=datetime.date.today().year)
+    parser.add_argument(
+        "--budgets",
+        help="a plan CSV from the Budget Planner page (group, category, "
+        "yearly_budget): its categories and yearly amounts replace the defaults",
+    )
     args = parser.parse_args()
-    build_workbook(BudgetSpec(year=args.year)).save(args.out)
+    spec = BudgetSpec(year=args.year)
+    if args.budgets:
+        spec.categories = categories_from_csv(args.budgets)
+    build_workbook(spec).save(args.out)
     print(f"Wrote {args.out}")
 
 
