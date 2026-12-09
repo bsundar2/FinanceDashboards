@@ -1381,11 +1381,21 @@ def top_dividend_payers(
     return table.head(n).reset_index()
 
 
-# Interest on a joint account is split evenly between the two of you; an
-# account is joint when its name says so ("Joint 3.55% APY").
+# Interest on a joint account is split evenly between the two of you. An
+# account is joint when its name says so ("Joint 3.55% APY") or when it
+# matches an entry of the JOINT_INTEREST_ACCOUNTS env var: comma-separated
+# pieces of "<institution> <account name>" (an account number, say), for a
+# joint account whose name doesn't say so.
 JOINT_SHARE = 0.5
+JOINT_INTEREST_ENV_VAR = "JOINT_INTEREST_ACCOUNTS"
 _JOINT = re.compile(r"\bjoint\b", re.IGNORECASE)
 _TRAILING_ID = re.compile(r"\s*\([^()]*\)\s*$")
+
+
+def joint_interest_accounts() -> list[str]:
+    """The JOINT_INTEREST_ACCOUNTS entries, lower-cased, blanks dropped."""
+    raw = os.environ.get(JOINT_INTEREST_ENV_VAR, "")
+    return [part.strip().lower() for part in raw.split(",") if part.strip()]
 
 
 def load_interest() -> pd.DataFrame:
@@ -1398,11 +1408,17 @@ def load_interest() -> pd.DataFrame:
     )
 
 
-def parse_interest(raw: pd.DataFrame, joint_share: float = JOINT_SHARE) -> pd.DataFrame:
+def parse_interest(
+    raw: pd.DataFrame,
+    joint_share: float = JOINT_SHARE,
+    joint_accounts: list[str] | None = None,
+) -> pd.DataFrame:
     """The ledger as date, institution, account (named without its trailing
     id), whether it's a joint account, the full amount and your share of it
     (`share`: the full amount, or `joint_share` of it on a joint account),
-    oldest first."""
+    oldest first. An account is joint when its name has the word "joint" or
+    contains one of `joint_accounts` (default: the JOINT_INTEREST_ACCOUNTS
+    env var) in "<institution> <account name>"."""
     columns = ["date", "institution", "account", "joint", "amount", "share"]
     if raw.empty:
         return pd.DataFrame(columns=columns)
@@ -1412,7 +1428,15 @@ def parse_interest(raw: pd.DataFrame, joint_share: float = JOINT_SHARE) -> pd.Da
 
     name = text("Account Name")
     amount = raw["Amount"].map(_to_number)
-    joint = name.map(lambda n: bool(_JOINT.search(n)))
+    listed = (
+        joint_interest_accounts()
+        if joint_accounts is None
+        else [a.strip().lower() for a in joint_accounts if a.strip()]
+    )
+    full_name = (text("Institution") + " " + name).str.lower()
+    joint = name.map(lambda n: bool(_JOINT.search(n))) | full_name.map(
+        lambda n: any(piece in n for piece in listed)
+    )
     df = pd.DataFrame(
         {
             "date": raw["Posted"].map(_to_date),

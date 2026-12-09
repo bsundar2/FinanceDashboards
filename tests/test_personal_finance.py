@@ -1146,6 +1146,25 @@ class TestInterest:
 
         assert not pf.parse_interest(ledger)["joint"].any()
 
+    def test_listed_accounts_are_joint_too(self):
+        df = pf.parse_interest(INTEREST_LEDGER, joint_accounts=["5290"])
+
+        assert df["joint"].all()  # the name-based joint account and the listed one
+
+    def test_list_matches_institution_and_name_case_insensitively(self):
+        df = pf.parse_interest(INTEREST_LEDGER, joint_accounts=[" GLOBEX high "])
+
+        assert df[df["institution"] == "Globex"]["joint"].all()
+
+    def test_list_comes_from_the_env_var(self, monkeypatch):
+        monkeypatch.setenv("JOINT_INTEREST_ACCOUNTS", " 5290 , ,Other")
+
+        assert pf.joint_interest_accounts() == ["5290", "other"]
+        assert pf.parse_interest(INTEREST_LEDGER)["joint"].all()
+        monkeypatch.delenv("JOINT_INTEREST_ACCOUNTS")
+        assert pf.joint_interest_accounts() == []
+        assert pf.parse_interest(INTEREST_LEDGER)["joint"].sum() == 2
+
     def test_share_is_adjustable(self):
         df = pf.parse_interest(INTEREST_LEDGER, joint_share=0.6)
 
