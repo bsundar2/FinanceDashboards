@@ -18,7 +18,7 @@ changes only what's personal:
 
 Real institution names are only ever read from the file you pass in and
 mapped to invented ones at run time; none of them is in this code. It also
-adds the tabs FinanceToSheets writes (`holdings_dump`, `dividends_ledger`,
+adds the tabs FinanceToSheets writes (`holdings_dump`, `dividends_ledger`, `interest_ledger`,
 `Stocks`), built to match the fake Net Worth rows.
 
     python -m src.demo_anonymize "Budget - 2026.xlsx" --out "Demo Budget - 2026.xlsx"
@@ -554,6 +554,12 @@ def anonymize(
     feeds = _savings_log(wb, feeds, month_col, months, today, rng)
     holdings, institutions = _holdings(feeds, today)
     dd.add_holdings_tabs(wb, holdings, today, year, rng, institutions)
+    savers = [
+        (f["institution"], f["name"], f["balance"])
+        for f in feeds
+        if f["account"].kind == "saving" and not f["account"].weights
+    ]
+    dd.add_interest_tab(wb, savers, today, year)
 
     for ws in wb.worksheets:
         for row in ws.iter_rows():
@@ -609,7 +615,7 @@ def _personal_strings(wb) -> set[str]:
 # Tabs whose text can hold personal data; the others are the template's own
 # labels and instructions
 _DATA_TABS = ("Expense Log", "Net Worth", "Savings Log", "holdings_dump",
-              "dividends_ledger", "Stocks")  # fmt: skip
+              "dividends_ledger", "interest_ledger", "Stocks")  # fmt: skip
 
 
 def _data_cells(wb):
