@@ -68,6 +68,37 @@ class TestPipelineTabs:
     def test_projected_dividend_sits_in_stocks_k3(self, built):
         assert built[dd.STOCKS_TAB]["K3"].value > 0
 
+    def test_interest_ledger_has_the_pipelines_columns_and_only_past_payments(
+        self, built
+    ):
+        ledger = built[dd.INTEREST_TAB]
+        header = [c.value for c in ledger[dd.INTEREST_HEADER_ROW]]
+        rows = _rows(ledger, dd.INTEREST_HEADER_ROW + 1)
+        assert header == dd.INTEREST_COLUMNS
+        assert rows and max(r[1].date() for r in rows) <= TODAY
+        assert len({r[0] for r in rows}) == len(rows)
+        assert {r[3] for r in rows} == {
+            "High-Yield Savings 4.10% APY (2217)",
+            "Share Savings (3391)",
+            "Joint Savings 3.95% APY (7765)",
+        }
+        assert all(r[5] > 0 for r in rows)
+
+    def test_interest_is_deterministic_and_leaves_the_rest_of_a_seed_alone(self):
+        again = dd.build_demo_workbook(TODAY, seed=7)
+        other = dd.build_demo_workbook(TODAY, seed=7)
+
+        assert _rows(again[dd.INTEREST_TAB]) == _rows(other[dd.INTEREST_TAB])
+        assert _rows(again[dd.DIVIDENDS_TAB], 7) == _rows(other[dd.DIVIDENDS_TAB], 7)
+
+    def test_savings_log_interest_is_the_ledger_with_joint_at_half(self, built):
+        rows = _rows(built[dd.INTEREST_TAB], dd.INTEREST_HEADER_ROW + 1)
+        joint = sum(r[5] for r in rows if "Joint" in r[3])
+        solo = sum(r[5] for r in rows if "Joint" not in r[3])
+
+        assert dd.interest_share(rows) == pytest.approx(solo + joint / 2)
+        assert built[bt.SAVINGS_LOG]["B6"].value == round(solo + joint / 2, 2)
+
     def test_dividends_are_not_in_the_future(self, built):
         ledger = built[dd.DIVIDENDS_TAB]
         rows = _rows(ledger, dd.DIVIDENDS_HEADER_ROW + 1)
@@ -125,6 +156,20 @@ class TestDashboardReadsIt:
         assert [i for i in invested.index if not sources[i]] == [
             accounts.index[accounts["Key"] == "I-Bonds"][0]
         ]
+
+    def test_interest_ledger_parses_with_the_joint_account_at_half(self, calc):
+        ledger = self.matrix(calc, dd.INTEREST_TAB)
+        header = next(i for i, r in enumerate(ledger) if "Transaction ID" in r)
+        raw = pd.DataFrame(
+            ledger[header + 1 :], columns=[str(c) for c in ledger[header]]
+        )
+        interest = pf.parse_interest(raw, joint_accounts=[])
+        months = pf.months_of(2026, pd.Timestamp(TODAY))
+        mine = pf.interest_by_month(interest, months).sum().sum()
+        log = pf.parse_savings_log(self.matrix(calc, bt.SAVINGS_LOG))
+
+        assert interest["joint"].sum() > 0
+        assert mine == pytest.approx(log["interest"], abs=0.5)
 
     def test_dividend_ledger_and_projection_parse(self, calc):
         ledger = self.matrix(calc, dd.DIVIDENDS_TAB)

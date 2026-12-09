@@ -52,6 +52,11 @@ DIVIDEND_COLUMNS = [
     "Description", "Amount", "Symbol",
 ]  # fmt: skip
 DIVIDENDS_HEADER_ROW = 6
+INTEREST_TAB = "interest_ledger"
+INTEREST_COLUMNS = [
+    "Transaction ID", "Posted", "Institution", "Account Name", "Description", "Amount",
+]  # fmt: skip
+INTEREST_HEADER_ROW = 6
 
 # Pay, per paycheck (24 a year each)
 PAY = {NAME: 5200.0, PARTNER: 4100.0}
@@ -589,6 +594,43 @@ def build_dividends(
     return rows, round(projected, 2)
 
 
+def build_interest(
+    accounts: list, today: datetime.date, year: int, default_apy: float = 3.0
+) -> list:
+    """The interest ledger's rows for the year so far: one payment on the last
+    day of each month that has ended, for each (institution, account name,
+    balance) of `accounts`, at the APY in the account's name (or
+    `default_apy`) on a balance that was a little lower earlier in the year.
+    Drawn from its own seeded generator, so adding it leaves the rest of a
+    seeded run as it was."""
+    rng = random.Random(f"interest-{year}")
+    rows, number = [], 1
+    for institution, name, balance in accounts:
+        found = re.search(r"(\d+(?:\.\d+)?)% APY", name)
+        apy = float(found.group(1)) if found else default_apy
+        for month in range(1, 13):
+            posted = datetime.date(year, month, _last_day(year, month))
+            if posted > today:
+                break
+            earlier = (today.year * 12 + today.month) - (year * 12 + month)
+            amount = balance * (1 - 0.012 * max(earlier, 0)) * apy / 100 / 12
+            rows.append([
+                f"INT-{number:05d}",
+                datetime.datetime.combine(posted, datetime.time()),
+                institution, name, "INTEREST PAYMENT",
+                round(amount * rng.uniform(0.97, 1.03), 2),
+            ])  # fmt: skip
+            number += 1
+    rows.sort(key=lambda r: (r[1], r[0]))
+    return rows
+
+
+def interest_share(rows: list) -> float:
+    """What the Overview counts of these ledger rows: a joint account's
+    interest at half."""
+    return sum(r[5] / 2 if "joint" in r[3].lower() else r[5] for r in rows)
+
+
 def pd_month_back(day: datetime.date, months: int) -> datetime.date:
     index = day.year * 12 + day.month - 1 - months
     return datetime.date(index // 12, index % 12 + 1, 1)
@@ -662,10 +704,42 @@ def add_holdings_tabs(
     return dividends
 
 
-def add_savings_log(wb, dividends: list, today: datetime.date, year: int, rng):
+def add_interest_tab(wb, accounts: list, today: datetime.date, year: int) -> list:
+    """The pipeline's interest_ledger tab: a summary by account (this year and
+    all time) over the table, as FinanceToSheets writes it. `accounts` are the
+    (institution, account name, balance) savings accounts that earn interest.
+    Returns the rows."""
+    rows = build_interest(accounts, today, year)
+    ledger = wb.create_sheet(INTEREST_TAB)
+    last = INTEREST_HEADER_ROW + len(rows) + 100
+    ledger["A2"], ledger["A3"], ledger["A4"] = "Interest", "YTD", "All time"
+    names = [name for _, name, _ in accounts]
+    for col, name in enumerate(names, start=2):
+        letter = bt.column_letter(col)
+        ledger[f"{letter}2"] = name
+        match = f"$F$7:$F${last},$D$7:$D${last},{letter}$2"
+        ledger[f"{letter}3"] = f'=SUMIFS({match},$B$7:$B${last},">="&DATE({year},1,1))'
+        ledger[f"{letter}4"] = f"=SUMIFS({match})"
+    total = bt.column_letter(len(names) + 2)
+    last_col = bt.column_letter(len(names) + 1)
+    ledger[f"{total}2"] = "Total"
+    ledger[f"{total}3"] = f"=SUM(B3:{last_col}3)"
+    ledger[f"{total}4"] = f"=SUM(B4:{last_col}4)"
+    for col in range(2, len(names) + 3):
+        for row in (3, 4):
+            ledger.cell(row=row, column=col).number_format = bt.MONEY
+    _write_table(ledger, INTEREST_COLUMNS, rows, first_row=INTEREST_HEADER_ROW,
+                 money_cols=(6,))  # fmt: skip
+    return rows
+
+
+def add_savings_log(
+    wb, dividends: list, today: datetime.date, year: int, rng, interest: list = ()
+):
     """Fill the Savings Log's hand-entered rows (B5:B7): dividends match this
-    year's ledger, interest and realized gain/loss are made up and grow with
-    the months elapsed."""
+    year's ledger, interest matches the interest ledger as the Overview counts
+    it (joint accounts at half) when there is one, and otherwise, like the
+    realized gain/loss, is made up and grows with the months elapsed."""
     log = wb[bt.SAVINGS_LOG]
     paid = sum(r[6] for r in dividends if r[1].year == year)
     elapsed = today.month - 1 + today.day / 31 if today.year == year else 12
@@ -674,6 +748,8 @@ def add_savings_log(wb, dividends: list, today: datetime.date, year: int, rng):
         round(elapsed * rng.uniform(95, 115), 2),
         round(elapsed * rng.uniform(-40, 140), 2),
     )
+    if interest:
+        values = (values[0], round(interest_share(interest), 2), values[2])
     for offset, value in enumerate(values):
         cell = log[f"B{5 + offset}"]
         cell.value = value
@@ -726,7 +802,9 @@ def build_demo_workbook(
     _write_table(wb.create_sheet(BANK_ACCOUNTS_TAB), BANK_COLUMNS, bank_rows,
                  money_cols=(3,))  # fmt: skip
     dividends = add_holdings_tabs(wb, data["holdings"], today, year, rng)
-    add_savings_log(wb, dividends, today, year, rng)
+    savers = [(r[0], r[1], r[2]) for r in bank_rows if "savings" in r[1].lower()]
+    interest = add_interest_tab(wb, savers, today, year)
+    add_savings_log(wb, dividends, today, year, rng, interest)
     return wb
 
 
