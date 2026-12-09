@@ -1,6 +1,7 @@
 marimo
 anywidget  # clickable charts on the Net Worth page (src/finance_widgets.py)
 pandas==2.2.0
+yfinance  # live prices on the Investments page (src/live_quotes.py)
 pygsheets
 itsdangerous  # PasswordGate's signed cookie (src/dashboard_server.py)
 starlette

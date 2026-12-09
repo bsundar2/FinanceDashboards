@@ -12,6 +12,7 @@ def __():
     import pandas as pd
 
     from src import investments as inv
+    from src import live_quotes
     from src import personal_finance as pf
     from src.dashboard_nav import INVESTMENTS, nav_html
     from src.finance_ui import STYLE, fold, kpi_row, kpi_tile, money, stat_tile, table
@@ -24,6 +25,7 @@ def __():
         inv,
         kpi_row,
         kpi_tile,
+        live_quotes,
         mo,
         money,
         nav_html,
@@ -56,10 +58,17 @@ def __(mo):
 
 
 @app.cell
-def __(pd, pf, reload):
+def __(mo):
+    live = mo.ui.checkbox(value=True, label="Live prices (Yahoo)")
+    return (live,)
+
+
+@app.cell
+def __(pd, pf, reload, live_quotes):
     # ── The pipeline's holdings_dump tab (re-runs on Reload) ────────────────
     if reload.value:  # Reload skips the shared cache
         pf.clear_sheet_cache()
+        live_quotes.clear_cache()
     try:
         holdings, load_error = pf.load_holdings(), None
     except Exception as e:  # shown on the page instead of a stack trace
@@ -68,7 +77,27 @@ def __(pd, pf, reload):
 
 
 @app.cell
-def __(holdings, html, inv, load_error, mo):
+def __(holdings, inv, live, live_quotes, load_error):
+    # ── Live prices over the pipeline's (its are up to ~5 hours old) ────────
+    live_holdings, quote_note = holdings, ""
+    if live.value and not load_error and not holdings.empty:
+        try:
+            _quotes, _fetched = live_quotes.get_quotes(holdings.get("Symbol", []))
+            live_holdings = inv.apply_live_quotes(holdings, _quotes)
+            _n = int(live_holdings["Live"].sum())
+            quote_note = (
+                f"live prices for {_n} of {len(live_holdings)} holdings, "
+                f"fetched {_fetched:%H:%M} UTC"
+            )
+        except Exception as e:  # fall back to the pipeline's prices
+            quote_note = (
+                f"live prices unavailable ({type(e).__name__}); using the sheet's"
+            )
+    return live_holdings, quote_note
+
+
+@app.cell
+def __(html, inv, live_holdings, load_error, mo):
     # ── Every holding with its value, cost, price and changes ───────────────
     if load_error:
         mo.stop(
@@ -79,7 +108,7 @@ def __(holdings, html, inv, load_error, mo):
         HOLDINGS_SPREADSHEET_NAME is shared with the service account and that GSHEETS_AUTH_FILE points
         at its credentials.</div></div>"""),
         )
-    positions = inv.positions(holdings)
+    positions = inv.positions(live_holdings)
     mo.stop(
         positions.empty,
         mo.Html(
@@ -129,10 +158,12 @@ def __(
     inv,
     kpi_row,
     kpi_tile,
+    live,
     mo,
     money,
     pd,
     positions,
+    quote_note,
     reload,
     shown,
     sort_pick,
@@ -145,6 +176,8 @@ def __(
     _figures = inv.totals(shown)
     _dates = pd.to_datetime(positions["Quote Date"], errors="coerce").dropna()
     _prices = f"prices as of {_dates.max():%b %-d}" if len(_dates) else "no prices yet"
+    if quote_note:
+        _prices += f" · {quote_note}"
 
     def _coverage(share, what):
         return (
@@ -190,6 +223,7 @@ def __(
       <div class="t-controls">
         <div>{account_pick}</div>
         <div>{sort_pick}</div>
+        <div>{live}</div>
       </div>
       {kpi_row("Portfolio", [kpi_tile("Value", _figures["value"], f"{len(shown)} holding{'' if len(shown) == 1 else 's'}", "amb"), _day, _total, _invested])}
     </div>""")
@@ -253,9 +287,9 @@ def __(html, inv, mo, money, shown, sort_pick, table):
 
 
 @app.cell
-def __(fold, holdings, html, mo, pf, shown, stat_tile, table):
+def __(fold, html, live_holdings, mo, pf, shown, stat_tile, table):
     # ── How spread out the securities shown are, as shares ──────────────────
-    _d = pf.diversification(shown, holdings)
+    _d = pf.diversification(shown, live_holdings)
     mo.stop(_d is None)
     _top = ", ".join(f"{html.escape(s)} {w:.0%}" for s, w in _d["top_holdings"])
     _tiles = [
