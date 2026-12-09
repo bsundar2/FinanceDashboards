@@ -1,4 +1,6 @@
 import logging
+import threading
+import time
 
 import pygsheets
 import pandas as pd
@@ -7,8 +9,41 @@ from src.constants.gsheets import SHEETS_AUTHENTICATION_FILE
 
 logger = logging.getLogger(__name__)
 
+# The dashboards read the same tabs on every page load. Each marimo session
+# used to download and hold its own copy, and a few open pages exhausted the
+# free Render instance's 512 MiB. Reads are now shared through this cache for
+# a few minutes; the pages' Reload button calls clear_cache().
+CACHE_TTL_SECONDS = 300
+_cache: dict[tuple, tuple[float, object]] = {}
+_cache_lock = threading.Lock()
 
-def read_from_sheets(
+
+def clear_cache() -> None:
+    """Forget every cached read, so the next one goes to Google Sheets."""
+    with _cache_lock:
+        _cache.clear()
+
+
+def _cached(key: tuple, read):
+    """read()'s result for key, reusing one read made in the last
+    CACHE_TTL_SECONDS. Failed reads aren't cached. The lock is held during the
+    read, so sessions opening together make one request, not one each."""
+    with _cache_lock:
+        now = time.monotonic()
+        hit = _cache.get(key)
+        if hit and now - hit[0] < CACHE_TTL_SECONDS:
+            return hit[1]
+        value = read()
+        _cache[key] = (time.monotonic(), value)
+        # Drop expired entries so the cache can't grow
+        for stale in [
+            k for k, (t, _) in _cache.items() if now - t >= CACHE_TTL_SECONDS
+        ]:
+            del _cache[stale]
+        return value
+
+
+def _read_from_sheets(
     worksheet_name: str,
     spreadsheet_name: str,
     header_label: str | None = None,
@@ -46,7 +81,7 @@ def read_from_sheets(
     return pd.DataFrame()
 
 
-def read_values_from_sheets(
+def _read_values_from_sheets(
     worksheet_names: list[str],
     spreadsheet_name: str,
     optional_worksheet_names: tuple[str, ...] = (),
@@ -74,3 +109,31 @@ def read_values_from_sheets(
             date_time_render_option=pygsheets.DateTimeRenderOption.SERIAL_NUMBER,
         )
     return values
+
+
+def read_from_sheets(
+    worksheet_name: str,
+    spreadsheet_name: str,
+    header_label: str | None = None,
+) -> pd.DataFrame:
+    """_read_from_sheets() through the cache (callers get their own copy)."""
+    key = ("df", worksheet_name, spreadsheet_name, header_label)
+    return _cached(
+        key, lambda: _read_from_sheets(worksheet_name, spreadsheet_name, header_label)
+    ).copy()
+
+
+def read_values_from_sheets(
+    worksheet_names: list[str],
+    spreadsheet_name: str,
+    optional_worksheet_names: tuple[str, ...] = (),
+) -> dict[str, list[list]]:
+    """_read_values_from_sheets() through the cache. The matrices are shared
+    between callers, which only read them."""
+    key = ("values", tuple(worksheet_names), spreadsheet_name, optional_worksheet_names)
+    return _cached(
+        key,
+        lambda: _read_values_from_sheets(
+            worksheet_names, spreadsheet_name, optional_worksheet_names
+        ),
+    )

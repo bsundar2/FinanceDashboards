@@ -22,6 +22,7 @@ from src.constants.gsheets import (
     INTEREST_LEDGER_SHEET_NAME,
 )
 from src.external_services.google_sheets import (
+    clear_cache as clear_sheet_cache,
     read_from_sheets,
     read_values_from_sheets,
 )

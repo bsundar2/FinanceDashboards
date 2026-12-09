@@ -58,7 +58,8 @@ def __(mo):
 @app.cell
 def __(pd, pf, reload):
     # ── The pipeline's holdings_dump tab (re-runs on Reload) ────────────────
-    reload.value
+    if reload.value:  # Reload skips the shared cache
+        pf.clear_sheet_cache()
     try:
         holdings, load_error = pf.load_holdings(), None
     except Exception as e:  # shown on the page instead of a stack trace
