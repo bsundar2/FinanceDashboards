@@ -101,7 +101,18 @@ def __(pf, reload, spreadsheet_name, today, load_error):
         projected_dividends = pf.load_projected_dividends()
     except Exception:
         projected_dividends = None
-    return dividends, dividends_error, projected_dividends
+    try:
+        interest = pf.parse_interest(pf.load_interest())
+        interest_error = None
+    except Exception as e:
+        interest, interest_error = None, f"{type(e).__name__}: {e}"
+    return (
+        dividends,
+        dividends_error,
+        interest,
+        interest_error,
+        projected_dividends,
+    )
 
 
 @app.cell
@@ -273,6 +284,7 @@ def __(
     budget_items,
     dividends,
     header_html,
+    interest,
     kpi_row,
     kpi_tile,
     months,
@@ -314,6 +326,21 @@ def __(
         kpi_tile("Dividends", _paid, "paid", "pos") if _paid is not None else ""
     )
 
+    # Interest from the ledger, with joint accounts at half. Without a ledger
+    # (or with no rows) it's the Savings Log's hand-kept figure, as before;
+    # with both, the tile shows the Savings Log's figure too so a mismatch is
+    # visible.
+    if interest is not None and not interest.empty:
+        _interest = pf.interest_by_month(interest, months).sum().sum()
+        _sub = "ledger" + (
+            " · joint accounts at 50%" if interest["joint"].any() else ""
+        )
+        if "interest" in savings_log:
+            _sub += f" · Savings Log: {money(savings_log['interest'])}"
+        _interest_tile = kpi_tile("Interest", _interest, _sub, "pos")
+    else:
+        _interest_tile = _logged("interest", "Interest")
+
     _match = budget_items.get("401k_match", (0.0, 0.0))[0]
     _rates = pf.savings_rates(budget_items, savings.sum())
 
@@ -337,7 +364,7 @@ def __(
       ])}
       {kpi_row("Investment income", [
           _dividend_tile,
-          _logged("interest", "Interest"),
+          _interest_tile,
           _logged("stock_gain", "Realized gain/loss"),
           kpi_tile("Market change", _market, f"{_share:.1%} of the net worth change · after contributions and 401(k)"),
       ])}
@@ -813,6 +840,70 @@ def __(
       {legend([html.escape(n) for n in _names], _colors)}
       <div class="t-chart">{stacked_bars_svg(month_labels, {html.escape(n): list(_by_month[n]) for n in _names}, _colors, line=list(_by_month.sum(axis=1)))}</div>
       {fold(f"{len(_payer_rows)} biggest payers", f"{money(_payers['total'].sum())}", table(["Security", "Received", "Payments"], _payer_rows), "pos")}
+    </div>""")
+    return
+
+
+@app.cell
+def __(
+    PALETTE,
+    fold,
+    html,
+    interest,
+    interest_error,
+    kpi_row,
+    kpi_tile,
+    legend,
+    mo,
+    money,
+    month_labels,
+    months,
+    pf,
+    savings_log,
+    stacked_bars_svg,
+    table,
+    year,
+):
+    # ── 6. Interest income, from the pipeline's interest ledger ─────────────
+    def _note(text):
+        return mo.Html(
+            f'<div class="terminal"><div class="t-section">6 · Interest income</div><div class="t-note">{text}</div></div>'
+        )
+
+    mo.stop(
+        interest is None,
+        _note(
+            f"Couldn't read the interest ledger ({html.escape(str(interest_error))})."
+        ),
+    )
+    mo.stop(interest.empty, _note("The interest ledger has no rows yet."))
+    _by_month = pf.interest_by_month(interest, months)
+    _accounts = pf.interest_by_account(interest, year)
+    _names = [n for n in _by_month.columns if _by_month[n].abs().sum() > 0]
+    _colors = [PALETTE[i % len(PALETTE)] for i in range(len(_names))]
+    _total = _by_month.sum().sum()
+    _joint = _accounts[_accounts["joint"]]
+    _logged_total = savings_log.get("interest")
+    _rows = [
+        [
+            (html.escape(r.label), "tk"),
+            (money(r.share), "pos"),
+            (money(r.full) + (" · joint, 50%" if r.joint else ""), ""),
+            (str(r.count), ""),
+        ]
+        for r in _accounts.itertuples()
+    ]
+    mo.Html(f"""
+    <div class="terminal">
+      <div class="t-section">6 · Interest income</div>
+      {kpi_row("From the interest ledger", [
+          kpi_tile("This year", _total, f"{money(_total / len(months))} / month so far · your share", "pos"),
+          kpi_tile("Joint accounts", _joint["share"].sum(), f"half of {money(_joint['full'].sum())}", "pos") if not _joint.empty else "",
+          kpi_tile("Savings Log", _logged_total, f"{money(abs(_total - _logged_total))} {'more' if _total >= _logged_total else 'less'} in the ledger", "amb") if _logged_total is not None else "",
+      ])}
+      {legend([html.escape(n) for n in _names], _colors)}
+      <div class="t-chart">{stacked_bars_svg(month_labels, {html.escape(n): list(_by_month[n]) for n in _names}, _colors, line=list(_by_month.sum(axis=1)))}</div>
+      {fold(f"{len(_rows)} accounts", f"{money(_accounts['share'].sum())}", table(["Account", "Your share", "Interest paid", "Payments"], _rows), "pos")}
     </div>""")
     return
 

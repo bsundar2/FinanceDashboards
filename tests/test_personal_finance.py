@@ -1097,6 +1097,107 @@ class TestDividends:
         assert rate["per_year"] == 27.5
 
 
+INTEREST_LEDGER = pd.DataFrame(
+    {
+        "Transaction ID": ["a", "b", "c", "d", "e"],
+        "Posted": [
+            "2026-01-02",
+            "2026-02-02",
+            "2026-02-05",
+            "2026-03-04",
+            "2025-12-30",
+        ],
+        "Institution": ["Acme Bank", "Acme Bank", "Globex", "Globex", "Globex"],
+        "Account Name": [
+            "Joint 3.55% APY (6217)",
+            "Joint 3.55% APY (6217)",
+            "High Yield Savings  3.75% APY (5290)",
+            "High Yield Savings  3.75% APY (5290)",
+            "High Yield Savings  3.75% APY (5290)",
+        ],
+        "Description": ["interest"] * 5,
+        "Amount": [100.0, 50.0, "$20.00", 10.0, 7.0],
+    }
+)
+
+
+class TestInterest:
+    def test_joint_accounts_count_half(self):
+        df = pf.parse_interest(INTEREST_LEDGER)
+
+        joint = df[df["joint"]]
+        assert list(joint["amount"]) == [100, 50]
+        assert list(joint["share"]) == [50, 25]
+        solo = df[~df["joint"]]
+        assert list(solo["share"]) == list(solo["amount"])
+
+    def test_account_named_without_its_trailing_id(self):
+        df = pf.parse_interest(INTEREST_LEDGER)
+
+        assert set(df["account"]) == {
+            "Joint 3.55% APY",
+            "High Yield Savings  3.75% APY",
+        }
+
+    def test_joint_is_a_whole_word(self):
+        ledger = INTEREST_LEDGER.iloc[:1].assign(
+            **{"Account Name": "Jointly Owned (1)"}
+        )
+
+        assert not pf.parse_interest(ledger)["joint"].any()
+
+    def test_share_is_adjustable(self):
+        df = pf.parse_interest(INTEREST_LEDGER, joint_share=0.6)
+
+        assert df[df["joint"]]["share"].tolist() == [60, 30]
+
+    def test_empty_ledger(self):
+        assert pf.parse_interest(pd.DataFrame()).empty
+
+    def test_by_month_and_account_uses_your_share(self):
+        df = pf.interest_by_month(pf.parse_interest(INTEREST_LEDGER), MONTHS)
+
+        assert list(df["Acme Bank · Joint 3.55% APY"]) == [50, 25, 0]
+        assert list(df["Globex · High Yield Savings  3.75% APY"]) == [0, 20, 10]
+        assert df.to_numpy().sum() == 105  # last year's row isn't in the months
+
+    def test_by_account_for_the_year(self):
+        table = pf.interest_by_account(pf.parse_interest(INTEREST_LEDGER), 2026)
+
+        assert list(table["label"]) == [
+            "Acme Bank · Joint 3.55% APY",
+            "Globex · High Yield Savings  3.75% APY",
+        ]
+        assert list(table["share"]) == [75, 30]  # biggest share first
+        assert list(table["full"]) == [150, 30]
+        assert list(table["joint"]) == [True, False]
+        assert list(table["count"]) == [2, 2]
+
+    def test_by_account_with_no_rows_that_year(self):
+        table = pf.interest_by_account(pf.parse_interest(INTEREST_LEDGER), 2024)
+
+        assert table.empty
+
+
+class TestLoadInterest:
+    def test_reads_the_ledger_tab_from_the_holdings_spreadsheet(self, monkeypatch):
+        seen = {}
+
+        def fake_read(tab, spreadsheet, header_label=None):
+            seen.update(tab=tab, spreadsheet=spreadsheet, header=header_label)
+            return pd.DataFrame()
+
+        monkeypatch.setattr(pf, "read_from_sheets", fake_read)
+        monkeypatch.setattr(pf, "_holdings_spreadsheet_name", lambda: "Holdings")
+
+        assert pf.load_interest().empty
+        assert seen == {
+            "tab": "interest_ledger",
+            "spreadsheet": "Holdings",
+            "header": "Transaction ID",
+        }
+
+
 class TestLoadProjectedDividends:
     def _load(self, monkeypatch, tabs):
         monkeypatch.setattr(pf, "read_values_from_sheets", lambda *a, **k: tabs)

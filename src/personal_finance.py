@@ -19,6 +19,7 @@ from src.constants.gsheets import (
     DIVIDENDS_LEDGER_SHEET_NAME,
     HOLDINGS_DUMP_SHEET_NAME,
     HOLDINGS_SPREADSHEET_NAME_ENV_VAR,
+    INTEREST_LEDGER_SHEET_NAME,
 )
 from src.external_services.google_sheets import (
     read_from_sheets,
@@ -1378,6 +1379,80 @@ def top_dividend_payers(
         .sort_values("total", ascending=False)
     )
     return table.head(n).reset_index()
+
+
+# Interest on a joint account is split evenly between the two of you; an
+# account is joint when its name says so ("Joint 3.55% APY").
+JOINT_SHARE = 0.5
+_JOINT = re.compile(r"\bjoint\b", re.IGNORECASE)
+_TRAILING_ID = re.compile(r"\s*\([^()]*\)\s*$")
+
+
+def load_interest() -> pd.DataFrame:
+    """The pipeline's interest_ledger tab (its table sits under a summary),
+    from the same spreadsheet as holdings_dump. Empty if the tab is missing."""
+    return read_from_sheets(
+        INTEREST_LEDGER_SHEET_NAME,
+        _holdings_spreadsheet_name(),
+        header_label="Transaction ID",
+    )
+
+
+def parse_interest(raw: pd.DataFrame, joint_share: float = JOINT_SHARE) -> pd.DataFrame:
+    """The ledger as date, institution, account (named without its trailing
+    id), whether it's a joint account, the full amount and your share of it
+    (`share`: the full amount, or `joint_share` of it on a joint account),
+    oldest first."""
+    columns = ["date", "institution", "account", "joint", "amount", "share"]
+    if raw.empty:
+        return pd.DataFrame(columns=columns)
+
+    def text(column):
+        return raw[column].fillna("").astype(str).str.strip()
+
+    name = text("Account Name")
+    amount = raw["Amount"].map(_to_number)
+    joint = name.map(lambda n: bool(_JOINT.search(n)))
+    df = pd.DataFrame(
+        {
+            "date": raw["Posted"].map(_to_date),
+            "institution": text("Institution"),
+            "account": name.map(lambda n: _TRAILING_ID.sub("", n)),
+            "joint": joint,
+            "amount": amount,
+            "share": amount.where(~joint, amount * joint_share),
+        }
+    )
+    return df.dropna(subset=["date"]).sort_values("date").reset_index(drop=True)
+
+
+def _interest_label(interest: pd.DataFrame) -> pd.Series:
+    return interest["institution"] + " · " + interest["account"]
+
+
+def interest_by_month(interest: pd.DataFrame, months: pd.PeriodIndex) -> pd.DataFrame:
+    """Month x account of your share of the interest, every month present."""
+    table = interest.assign(
+        month=interest["date"].dt.to_period("M"), label=_interest_label(interest)
+    ).pivot_table(index="month", columns="label", values="share", aggfunc="sum")
+    return table.reindex(index=months).fillna(0.0)
+
+
+def interest_by_account(interest: pd.DataFrame, year: int) -> pd.DataFrame:
+    """One row per account for the year: its label, whether it's joint, the
+    full interest (`full`), your share of it (`share`) and the payment
+    count, biggest share first."""
+    rows = interest[interest["date"].dt.year == year]
+    if rows.empty:
+        return pd.DataFrame(columns=["label", "joint", "full", "share", "count"])
+    grouped = rows.assign(label=_interest_label(rows)).groupby("label", sort=False)
+    table = grouped.agg(
+        joint=("joint", "first"),
+        full=("amount", "sum"),
+        share=("share", "sum"),
+        count=("amount", "size"),
+    )
+    return table.sort_values("share", ascending=False).reset_index()
 
 
 def dividend_run_rate(
