@@ -66,7 +66,8 @@ def __(mo):
 @app.cell
 def __(mo, pd, pf, reload):
     # ── Load the Net Worth tab and holdings (re-runs on Reload) ────────────
-    reload.value
+    if reload.value:  # Reload skips the shared cache
+        pf.clear_sheet_cache()
     spreadsheet_name = pf.budget_spreadsheet_name()
     today = pd.Timestamp.today().normalize()
     try:

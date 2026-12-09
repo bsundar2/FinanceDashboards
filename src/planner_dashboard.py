@@ -77,7 +77,8 @@ def __(mo):
 @app.cell
 def __(pd, pf, reload):
     # ── The budget spreadsheet (re-run on Reload) ───────────────────────────
-    reload.value
+    if reload.value:  # Reload skips the shared cache
+        pf.clear_sheet_cache()
     spreadsheet_name = pf.budget_spreadsheet_name()
     today = pd.Timestamp.today().normalize()
     try:
