@@ -11,6 +11,7 @@ class TestNavLinks:
             "INVESTMENTS_DASHBOARD_URL",
             "PNL_DASHBOARD_URL",
             "SPENDING_DASHBOARD_URL",
+            "PLANNER_DASHBOARD_URL",
         ):
             monkeypatch.delenv(var, raising=False)
         assert nav.nav_links(nav.OVERVIEW) == [
@@ -18,6 +19,7 @@ class TestNavLinks:
             ("Net Worth", "/net-worth", False, False),
             ("Investments", "/investments", False, False),
             ("Spending", "/spending", False, False),
+            ("Budget Planner", "/planner", False, False),
         ]
 
     def test_swing_trading_link_appears_once_its_url_is_set(self, monkeypatch):
@@ -33,6 +35,11 @@ class TestNavLinks:
         monkeypatch.delenv("SPENDING_DASHBOARD_URL", raising=False)
         assert ("Spending", "/spending", True, False) in nav.nav_links(nav.SPENDING)
         assert 'href="/spending"' in nav.nav_html(nav.OVERVIEW)
+
+    def test_budget_planner_is_a_page_of_this_server(self, monkeypatch):
+        monkeypatch.delenv("PLANNER_DASHBOARD_URL", raising=False)
+        assert ("Budget Planner", "/planner", True, False) in nav.nav_links(nav.PLANNER)
+        assert 'href="/planner"' in nav.nav_html(nav.OVERVIEW)
 
     def test_html_marks_the_current_page_and_escapes(self, monkeypatch):
         monkeypatch.setenv("INVESTMENTS_DASHBOARD_URL", "https://x.example/?a=1&b=2")

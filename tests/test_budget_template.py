@@ -297,3 +297,57 @@ class TestFormulas:
         assert take_home_budget == pytest.approx(216000)
         assert list(net_worth[pf.CONTRIBUTIONS]) == [100, 50]
         assert net_worth[pf.NET_WORTH].iloc[0] == pytest.approx(13510)
+
+
+class TestCategoriesFromCsv:
+    def _write(self, tmp_path, text):
+        path = tmp_path / "plan.csv"
+        path.write_text(text)
+        return path
+
+    def test_reads_group_category_and_yearly_amount(self, tmp_path):
+        path = self._write(
+            tmp_path,
+            "group,category,yearly_budget\n"
+            "Food,Groceries,6000\n"
+            'Food,Dining out,"1,800.50"\n',
+        )
+        assert bt.categories_from_csv(path) == [
+            bt.Category("Food", "Groceries", 6000.0),
+            bt.Category("Food", "Dining out", 1800.5),
+        ]
+
+    def test_a_groups_categories_are_kept_together(self, tmp_path):
+        path = self._write(
+            tmp_path,
+            "group,category,yearly_budget\n"
+            "Food,Groceries,1\nHome,Rent,2\nFood,Dining out,3\n",
+        )
+        assert [c.name for c in bt.categories_from_csv(path)] == [
+            "Groceries",
+            "Dining out",
+            "Rent",
+        ]
+
+    def test_in_totals_column_is_optional(self, tmp_path):
+        path = self._write(
+            tmp_path,
+            "group,category,yearly_budget,in_totals\nHome,Mortgage,9,no\nHome,Rent,1,yes\n",
+        )
+        assert [c.in_totals for c in bt.categories_from_csv(path)] == [False, True]
+
+    def test_a_file_without_the_header_is_refused(self, tmp_path):
+        with pytest.raises(ValueError, match="header"):
+            bt.categories_from_csv(self._write(tmp_path, "Food,Groceries,1\n"))
+        with pytest.raises(ValueError, match="header"):
+            bt.categories_from_csv(self._write(tmp_path, ""))
+
+    def test_the_planned_amounts_land_in_the_budget_tab(self, tmp_path):
+        path = self._write(
+            tmp_path,
+            "group,category,yearly_budget\nFood,Groceries,7200\nHome,Rent,24000\n",
+        )
+        spec = bt.BudgetSpec(year=2027, categories=bt.categories_from_csv(path))
+        ws = bt.build_workbook(spec)[bt.BUDGET]
+        assert [ws[f"B{r}"].value for r in (21, 22)] == ["Groceries", "Rent"]
+        assert [ws[f"D{r}"].value for r in (21, 22)] == [7200, 24000]

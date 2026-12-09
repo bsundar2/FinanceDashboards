@@ -1,6 +1,6 @@
 """The menu bar at the top of each dashboard, linking the Yearly Overview,
-Net Worth, Investments and Spending pages, all served by src/dashboard_server.py,
-and Swing Trading (FinanceToSheets's P&L tracker), a separate app hosted
+Net Worth, Investments, Spending and Budget Planner pages, all served by
+src/dashboard_server.py, and Swing Trading (FinanceToSheets's P&L tracker), a separate app hosted
 elsewhere, linked only when its URL env var is set.
 
 Kept free of third-party imports."""
@@ -13,6 +13,7 @@ NET_WORTH = "net_worth"
 INVESTMENTS = "investments"
 PNL = "pnl"
 SPENDING = "spending"
+PLANNER = "planner"
 
 # Defaults are the paths dashboard_server.py mounts each app at. Swing Trading
 # runs elsewhere, so it has no link unless its URL is set.
@@ -23,6 +24,7 @@ _LINKS = [
     (NET_WORTH, "Net Worth", "NET_WORTH_DASHBOARD_URL", "/net-worth", False),
     (INVESTMENTS, "Investments", "INVESTMENTS_DASHBOARD_URL", "/investments", False),
     (SPENDING, "Spending", "SPENDING_DASHBOARD_URL", "/spending", False),
+    (PLANNER, "Budget Planner", "PLANNER_DASHBOARD_URL", "/planner", False),
     (PNL, "Swing Trading", "PNL_DASHBOARD_URL", "", True),
 ]
 

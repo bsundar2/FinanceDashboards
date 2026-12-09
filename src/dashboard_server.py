@@ -1,5 +1,5 @@
 """Serves the finance dashboard (Yearly Overview) at /, its Net Worth page at
-/net-worth, its Investments page at /investments and its Spending page at /spending from one process, behind one password, so they share one URL,
+/net-worth, its Investments page at /investments and its Spending page at /spending and its Budget Planner at /planner from one process, behind one password, so they share one URL,
 one login and one cold start on Render:
 
     uvicorn --factory src.dashboard_server:create_app --host 0.0.0.0 --port $PORT
@@ -48,6 +48,7 @@ PUBLIC_FILES = {
         b"application/manifest+json",
     ),
     "/spending/manifest.json": ("manifest.webmanifest", b"application/manifest+json"),
+    "/planner/manifest.json": ("manifest.webmanifest", b"application/manifest+json"),
     "/sw.js": ("sw.js", b"text/javascript"),
     "/pwa/icon-192.png": ("icon-192.png", b"image/png"),
     "/pwa/icon-512.png": ("icon-512.png", b"image/png"),
@@ -233,6 +234,7 @@ def create_app():
         .with_app(path="/net-worth", root=str(_SRC / "net_worth_dashboard.py"))
         .with_app(path="/investments", root=str(_SRC / "investments_dashboard.py"))
         .with_app(path="/spending", root=str(_SRC / "spending_dashboard.py"))
+        .with_app(path="/planner", root=str(_SRC / "planner_dashboard.py"))
         .with_app(path="", root=str(_SRC / "finance_dashboard.py"))
         .build()
     )
