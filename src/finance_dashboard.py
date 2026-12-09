@@ -335,8 +335,6 @@ def __(
         _sub = "ledger" + (
             " · joint accounts at 50%" if interest["joint"].any() else ""
         )
-        if "interest" in savings_log:
-            _sub += f" · Savings Log: {money(savings_log['interest'])}"
         _interest_tile = kpi_tile("Interest", _interest, _sub, "pos")
     else:
         _interest_tile = _logged("interest", "Interest")
@@ -883,7 +881,6 @@ def __(
     _colors = [PALETTE[i % len(PALETTE)] for i in range(len(_names))]
     _total = _by_month.sum().sum()
     _joint = _accounts[_accounts["joint"]]
-    _logged_total = savings_log.get("interest")
     _rows = [
         [
             (html.escape(r.label), "tk"),
@@ -898,8 +895,7 @@ def __(
       <div class="t-section">6 · Interest income</div>
       {kpi_row("From the interest ledger", [
           kpi_tile("This year", _total, f"{money(_total / len(months))} / month so far · your share", "pos"),
-          kpi_tile("Joint accounts", _joint["share"].sum(), f"half of {money(_joint['full'].sum())}", "pos") if not _joint.empty else "",
-          kpi_tile("Savings Log", _logged_total, f"{money(abs(_total - _logged_total))} {'more' if _total >= _logged_total else 'less'} in the ledger", "amb") if _logged_total is not None else "",
+          kpi_tile("Joint accounts", _joint["share"].sum(), "joint account totals", "pos") if not _joint.empty else "",
       ])}
       {legend([html.escape(n) for n in _names], _colors)}
       <div class="t-chart">{stacked_bars_svg(month_labels, {html.escape(n): list(_by_month[n]) for n in _names}, _colors, line=list(_by_month.sum(axis=1)))}</div>
