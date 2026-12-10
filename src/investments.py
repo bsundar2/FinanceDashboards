@@ -81,28 +81,6 @@ def positions(holdings: pd.DataFrame) -> pd.DataFrame:
 QUOTE_TOLERANCE = 0.30
 
 
-def quotes_from_holdings(holdings: pd.DataFrame) -> pd.DataFrame:
-    """The holdings' own Price, Previous Close and Quote Date, indexed by
-    symbol, for apply_live_quotes(). FinanceToSheets writes Price and Previous
-    Close as GOOGLEFINANCE formulas, which Google keeps current between the
-    pipeline's runs, so the sheet's prices are fresher than its Market Value
-    (SimpleFIN's, as of the run). Rows without a numeric positive price are
-    left out; a symbol held in several accounts counts once."""
-    symbol = _column(holdings, "Symbol").fillna("").astype(str).str.strip()
-    quotes = pd.DataFrame(
-        {
-            "Price": pd.to_numeric(_column(holdings, "Price"), errors="coerce"),
-            "Previous Close": pd.to_numeric(
-                _column(holdings, "Previous Close"), errors="coerce"
-            ),
-            "Quote Date": _column(holdings, "Quote Date"),
-        }
-    )
-    quotes.index = symbol
-    quotes = quotes[(quotes.index != "") & (quotes["Price"] > 0)]
-    return quotes[~quotes.index.duplicated()]
-
-
 def apply_live_quotes(holdings: pd.DataFrame, quotes: pd.DataFrame) -> pd.DataFrame:
     """The holdings with live prices laid over the pipeline's: where a symbol
     has a quote (indexed by symbol: Price, Previous Close, Quote Date) and

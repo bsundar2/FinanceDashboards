@@ -216,23 +216,3 @@ def test_apply_live_quotes_without_quotes_is_unchanged():
     out = inv.apply_live_quotes(holdings, pd.DataFrame())
     assert not out["Live"].any()
     assert out["Price"].iloc[0] == 100.0
-
-
-def test_quotes_from_holdings_uses_the_sheets_own_prices():
-    holdings = pd.DataFrame(
-        {
-            "Symbol": ["AAA", "AAA", "BBB", "CCC", ""],
-            "Price": [10.0, 10.0, "#N/A", "", 5.0],
-            "Previous Close": [9.0, 9.0, 1.0, 1.0, 1.0],
-            "Quote Date": ["2026-12-09"] * 5,
-        }
-    )
-    quotes = inv.quotes_from_holdings(holdings)
-    assert list(quotes.index) == ["AAA"]
-    assert quotes.loc["AAA", "Price"] == 10.0
-    assert quotes.loc["AAA", "Previous Close"] == 9.0
-
-
-def test_quotes_from_holdings_without_price_columns_is_empty():
-    quotes = inv.quotes_from_holdings(pd.DataFrame({"Symbol": ["AAA"]}))
-    assert quotes.empty

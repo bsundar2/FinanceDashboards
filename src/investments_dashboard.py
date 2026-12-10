@@ -12,6 +12,7 @@ def __():
     import pandas as pd
 
     from src import investments as inv
+    from src import live_quotes
     from src import personal_finance as pf
     from src.dashboard_nav import INVESTMENTS, nav_html
     from src.finance_ui import STYLE, fold, kpi_row, kpi_tile, money, stat_tile, table
@@ -24,6 +25,7 @@ def __():
         inv,
         kpi_row,
         kpi_tile,
+        live_quotes,
         mo,
         money,
         nav_html,
@@ -57,15 +59,16 @@ def __(mo):
 
 @app.cell
 def __(mo):
-    live = mo.ui.checkbox(value=True, label="Live prices (Google Finance)")
+    live = mo.ui.checkbox(value=True, label="Live prices (Yahoo)")
     return (live,)
 
 
 @app.cell
-def __(pd, pf, reload):
+def __(pd, pf, reload, live_quotes):
     # ── The pipeline's holdings_dump tab (re-runs on Reload) ────────────────
     if reload.value:  # Reload skips the shared cache
         pf.clear_sheet_cache()
+        live_quotes.clear_cache()
     try:
         holdings, load_error = pf.load_holdings(), None
     except Exception as e:  # shown on the page instead of a stack trace
@@ -74,20 +77,22 @@ def __(pd, pf, reload):
 
 
 @app.cell
-def __(holdings, inv, live, load_error):
+def __(holdings, inv, live, live_quotes, load_error):
     # ── Live prices over the pipeline's (its are up to ~5 hours old) ────────
     live_holdings, quote_note = holdings, ""
     if live.value and not load_error and not holdings.empty:
         try:
-            _quotes = inv.quotes_from_holdings(holdings)
+            _quotes, _fetched = live_quotes.get_quotes(holdings.get("Symbol", []))
             live_holdings = inv.apply_live_quotes(holdings, _quotes)
             _n = int(live_holdings["Live"].sum())
             quote_note = (
-                f"values at Google Finance prices for {_n} of "
-                f"{len(live_holdings)} holdings"
+                f"live prices for {_n} of {len(live_holdings)} holdings, "
+                f"fetched {_fetched:%H:%M} UTC"
             )
         except Exception as e:  # fall back to the pipeline's prices
-            quote_note = f"live prices unavailable ({e}); using the sheet's"
+            quote_note = (
+                f"live prices unavailable ({type(e).__name__}); using the sheet's"
+            )
     return live_holdings, quote_note
 
 
