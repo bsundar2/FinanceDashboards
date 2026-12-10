@@ -27,6 +27,13 @@ The workbook is made by `scripts/build_template.py` (Python 3.9+, needs
    spreadsheet), offer to total it by category and use that as a starting
    point, then ask what changes next year (a raise, a move, a new child).
    Round to the nearest $50 or $100; precision here is false comfort.
+   **If they don't know their numbers**, don't build a plan with only the
+   few amounts they know. Offer a method instead: add up the last three
+   months of a card or bank statement by category, or for each category
+   offer a rough range to choose from (for example groceries per person per
+   month: under $300, $300 to $500, over $500), say these are typical guesses
+   and not advice, and use the middle of the range they pick. Put in an
+   amount only after they accept it.
 6. **A housing payment that includes a down payment or principal** (a
    mortgage whose entries are partly savings): mark it `in_totals` = `no`
    so it doesn't count as spending.
