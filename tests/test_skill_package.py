@@ -72,13 +72,12 @@ def _load_checker():
 checker = _load_checker()
 
 
-def test_skill_names_every_default_category():
+def test_skill_names_every_default_category_exactly():
     text = (ps.SKILL / "SKILL.md").read_text()
     for group, names in bt.DEFAULT_CATEGORIES:
-        assert group in text
+        assert f"- {group}:" in text
         for name in names:
-            short = name.replace(f"{group} - ", "")
-            assert short in text or "Other" in short, f"{name} missing from SKILL.md"
+            assert name in text, f"{name} missing from SKILL.md"
 
 
 def test_flags_in_skill_exist_in_builder():

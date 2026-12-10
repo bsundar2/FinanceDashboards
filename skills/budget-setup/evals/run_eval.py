@@ -18,6 +18,7 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+TURN_BREAK = "\n\n=====\n\n"  # between turns of transcript.txt
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[2]))
 
@@ -81,6 +82,12 @@ def grade(run_dir):
     for path in [*out_dir.glob("*"), run_dir / "transcript.txt"]:
         if path.suffix in (".csv", ".txt") and path.exists():
             text = path.read_text(errors="ignore")
+            if path.name == "transcript.txt":  # the persona's own lines may say it
+                text = "\n".join(
+                    block
+                    for block in text.split(TURN_BREAK)
+                    if not block.startswith("USER:")
+                )
             problems += [
                 f"{path.name} contains {word!r}"
                 for word in scenario.get("forbidden", [])

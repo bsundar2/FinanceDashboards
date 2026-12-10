@@ -31,14 +31,24 @@ The workbook is made by `scripts/build_template.py` (Python 3.9+, needs
    mortgage whose entries are partly savings): mark it `in_totals` = `no`
    so it doesn't count as spending.
 
-Default groups: Utilities (Cleaning, Electricity, Heat/gas, Trash,
-TV/Phone/Internet, Water, Other), Uncategorized (General), Entertainment
-(Games, Movies, Music, Sports, Other), Food and drink (Dining out,
-Groceries, Liquor, Other), Home (Electronics, Furniture, Household supplies,
-Maintenance, Mortgage, Pets, Rent, Services, Other), Transportation
-(Bicycle, Bus/train, Car, Gas/fuel, Hotel, Parking, Plane, Taxi, Other),
-Life (Childcare, Clothing, Education, Gifts, Insurance, Medical expenses,
-Taxes, Other).
+Default groups, with the exact category names (the "Other" in each group
+has its own name, and every category name must be unique across the whole
+plan, because the sheet matches expenses to a category by its name alone):
+
+- Utilities: Cleaning, Electricity, Heat/gas, Utilities - Other, Trash,
+  TV/Phone/Internet, Water
+- Uncategorized: General
+- Entertainment: Games, Movies, Music, Entertainment - Other, Sports
+- Food and drink: Dining out, Groceries, Liquor, Food and drink - Other
+- Home: Electronics, Furniture, Household supplies, Maintenance, Mortgage,
+  Home - Other, Pets, Rent, Services
+- Transportation: Bicycle, Bus/train, Car, Gas/fuel, Hotel,
+  Transportation - Other, Parking, Plane, Taxi
+- Life: Childcare, Clothing, Education, Gifts, Insurance, Medical expenses,
+  Life - Other, Taxes
+
+Put only the categories they will use in the plan: leave out the rest
+rather than listing them at $0.
 
 ## 2. Write the plan
 

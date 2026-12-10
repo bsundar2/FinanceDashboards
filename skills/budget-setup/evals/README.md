@@ -47,8 +47,14 @@ see (few questions at a time, total shown before building, a refusal of
 secrets). Have a third agent, or a person, score each line pass or fail from
 the transcript.
 
-**Baseline.** Run the same personas with no skill and compare. If the plain
-agent passes just as often, the skill adds nothing for that scenario.
+`run_conversation.py <scenario> <run dir>` does steps 1 to 3 for you with the
+`claude` CLI in headless mode (two paid API calls per exchange; the agent under
+test gets only file edits and python/pip, the persona agent has no tools).
+`--baseline` runs the same agent without the skill.
+
+**Baseline.** Run the same personas with no skill and compare. A no-skill agent can't produce the plan CSV the checker looks for, so
+compare its transcript and workbook on the rubric rather than on `passed`. If
+the plain agent does just as well, the skill adds nothing for that scenario.
 
 **Repeat.** Agent runs vary: run each persona three times and fix steps that
 fail twice or more, not one-offs.
