@@ -4,39 +4,38 @@ import pytest
 from src import live_quotes
 
 
-def _frame():
-    index = pd.to_datetime(["2026-12-07", "2026-12-08", "2026-12-09"])
-    return pd.DataFrame({"AAA": [1.0, 2.0, 3.0], "BBB": [5.0, 6.0, None]}, index=index)
+def _tab(**extra):
+    return pd.DataFrame(
+        {
+            "Symbol": ["AAA", "BBB", "CCC", "", "AAA"],
+            "Price": [3.0, "#N/A", "", 1.0, 9.0],
+            "Previous Close": [2.0, 1.0, 1.0, 1.0, 1.0],
+            **extra,
+        }
+    )
 
 
-def test_last_two_takes_last_close_with_a_value():
-    quotes = live_quotes._last_two(_frame(), ["AAA", "BBB"])
+def test_parse_keeps_symbols_with_a_numeric_price():
+    quotes = live_quotes.parse_quotes(_tab(), today="2026-12-09")
+    assert list(quotes.index) == ["AAA"]
     assert quotes.loc["AAA", "Price"] == 3.0
     assert quotes.loc["AAA", "Previous Close"] == 2.0
-    assert quotes.loc["BBB", "Price"] == 6.0
-    assert quotes.loc["BBB", "Quote Date"] == "2026-12-08"
+    assert quotes.loc["AAA", "Quote Date"] == "2026-12-09"
 
 
-def test_get_quotes_caches_and_clears(monkeypatch):
-    live_quotes.clear_cache()
-    calls = []
-
-    def fake(symbols):
-        calls.append(symbols)
-        return pd.concat({"Close": _frame()}, axis=1)
-
-    monkeypatch.setattr(live_quotes, "_download", fake)
-    live_quotes.get_quotes(["AAA", "BBB", " "])
-    live_quotes.get_quotes(["BBB", "AAA"])
-    assert calls == [["AAA", "BBB"]]
-    live_quotes.clear_cache()
-    live_quotes.get_quotes(["AAA", "BBB"])
-    assert len(calls) == 2
+def test_parse_uses_a_quote_date_column_and_any_header_case():
+    tab = _tab(**{"Quote Date": ["2026-12-08"] * 5}).rename(columns={"Price": "price"})
+    assert live_quotes.parse_quotes(tab).loc["AAA", "Quote Date"] == "2026-12-08"
 
 
-def test_failed_lookup_raises_and_is_not_cached(monkeypatch):
-    live_quotes.clear_cache()
-    monkeypatch.setattr(live_quotes, "_download", lambda s: pd.DataFrame())
+def test_missing_previous_close_is_nan():
+    tab = _tab().drop(columns="Previous Close")
+    assert pd.isna(live_quotes.parse_quotes(tab).loc["AAA", "Previous Close"])
+
+
+@pytest.mark.parametrize(
+    "tab", [pd.DataFrame(), pd.DataFrame({"Symbol": ["A"]}), _tab().iloc[1:3]]
+)
+def test_unusable_tab_raises(tab):
     with pytest.raises(RuntimeError):
-        live_quotes.get_quotes(["AAA"])
-    assert not live_quotes._cache
+        live_quotes.parse_quotes(tab)

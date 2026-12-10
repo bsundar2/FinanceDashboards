@@ -1,85 +1,55 @@
-"""Live prices for the Investments page, straight from yfinance.
+"""Live prices for the Investments page, from a `quotes` tab in the holdings
+spreadsheet.
 
 FinanceToSheets writes Price / Previous Close into holdings_dump only on its
-5-hourly run. The Investments page can instead look the symbols up itself when
-it loads or reloads, so prices are as fresh as Yahoo's (about 15 minutes behind
-during market hours). Results are shared across sessions for a couple of
-minutes, like the Sheets reads, so open pages don't each hit Yahoo.
+5-hourly run, and Yahoo refuses lookups from Render's servers, so the page
+reads prices Google Finance keeps fresh instead: a `quotes` tab whose
+GOOGLEFINANCE formulas Google recalculates itself (about 15-20 minutes behind
+the market during trading hours). The tab's layout, header in row 1:
 
-Only the lookup lives here (the network part); how quotes are laid over the
-holdings is `investments.apply_live_quotes()`."""
+    Symbol                Price                          Previous Close
+    =UNIQUE(FILTER(...))  =IFERROR(GOOGLEFINANCE(A2,     =IFERROR(GOOGLEFINANCE(A2,
+                          "price"))  (filled down)       "closeyest"))  (filled down)
 
-import logging
-import threading
-import time
+A "Quote Date" column is used when present, otherwise the day it is read.
+Symbols Google doesn't know (a 401(k) fund code) come back blank or as an
+error and are skipped. The read goes through the shared Sheets cache, which
+Reload clears; how quotes are laid over the holdings is
+`investments.apply_live_quotes()`."""
+
 from datetime import datetime, timezone
 
 import pandas as pd
 
-logger = logging.getLogger(__name__)
-
-CACHE_TTL_SECONDS = 120
-_cache: dict[tuple, tuple[float, pd.DataFrame, datetime]] = {}
-_lock = threading.Lock()
+QUOTES_COLUMNS = ["Price", "Previous Close", "Quote Date"]
 
 
-def clear_cache() -> None:
-    """Forget cached quotes, so the next lookup goes to Yahoo."""
-    with _lock:
-        _cache.clear()
-
-
-def _download(symbols: list[str]) -> pd.DataFrame:
-    import yfinance as yf  # imported here: the module is optional for tests
-
-    return yf.download(
-        symbols,
-        period="7d",
-        interval="1d",
-        auto_adjust=False,
-        progress=False,
-        threads=True,
-    )
-
-
-def _last_two(closes: pd.DataFrame, symbols: list[str]) -> pd.DataFrame:
-    """Symbol -> Price (last close with a value), Previous Close (the one
-    before it) and Quote Date, from a Close frame with one column per symbol."""
-    if isinstance(closes, pd.Series):  # a single symbol comes back as a series
-        closes = closes.to_frame(symbols[0])
-    rows = {}
-    for symbol in closes.columns:
-        series = closes[symbol].dropna()
-        if series.empty:
-            continue
-        rows[str(symbol)] = {
-            "Price": float(series.iloc[-1]),
-            "Previous Close": float(series.iloc[-2]) if len(series) > 1 else None,
-            "Quote Date": pd.Timestamp(series.index[-1]).strftime("%Y-%m-%d"),
+def parse_quotes(tab: pd.DataFrame, today: str | None = None) -> pd.DataFrame:
+    """A frame indexed by symbol with Price, Previous Close and Quote Date from
+    the raw `quotes` tab, holding only the symbols with a positive price. A
+    price that isn't a number (#N/A, loading) drops the symbol. Raises when
+    the tab is missing or empty, so the page can say so and keep the sheet's
+    prices."""
+    if tab is None or tab.empty:
+        raise RuntimeError("no quotes tab")
+    columns = {str(c).strip().lower(): c for c in tab.columns}
+    if "symbol" not in columns or "price" not in columns:
+        raise RuntimeError("quotes tab needs Symbol and Price columns")
+    out = pd.DataFrame(
+        {
+            "Symbol": tab[columns["symbol"]].astype(str).str.strip(),
+            "Price": pd.to_numeric(tab[columns["price"]], errors="coerce"),
         }
-    return pd.DataFrame.from_dict(
-        rows, orient="index", columns=["Price", "Previous Close", "Quote Date"]
     )
-
-
-def get_quotes(symbols) -> tuple[pd.DataFrame, datetime]:
-    """(quotes, fetched_at): a frame indexed by symbol with Price, Previous
-    Close and Quote Date, holding only the symbols Yahoo returned a price for.
-    Raises on a failed lookup (nothing is cached then)."""
-    wanted = sorted({str(s).strip() for s in symbols if str(s).strip()})
-    if not wanted:
-        return _last_two(pd.DataFrame(), ["_"]), datetime.now(timezone.utc)
-    key = tuple(wanted)
-    with _lock:
-        hit = _cache.get(key)
-        if hit and time.monotonic() - hit[0] < CACHE_TTL_SECONDS:
-            return hit[1], hit[2]
-        data = _download(wanted)
-        if data is None or data.empty:
-            raise RuntimeError("Yahoo returned no prices")
-        quotes = _last_two(data["Close"], wanted)
-        fetched_at = datetime.now(timezone.utc)
-        _cache.clear()  # symbol sets change rarely; keep at most one entry
-        _cache[key] = (time.monotonic(), quotes, fetched_at)
-        logger.info("Live quotes: %d of %d symbols", len(quotes), len(wanted))
-        return quotes, fetched_at
+    previous = columns.get("previous close")
+    out["Previous Close"] = (
+        pd.to_numeric(tab[previous], errors="coerce") if previous else float("nan")
+    )
+    stamp = columns.get("quote date")
+    default = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    out["Quote Date"] = tab[stamp].astype(str).str.strip() if stamp else default
+    out = out[(out["Symbol"] != "") & (out["Price"] > 0)]
+    out = out.drop_duplicates("Symbol").set_index("Symbol")
+    if out.empty:
+        raise RuntimeError("no prices in the quotes tab")
+    return out[QUOTES_COLUMNS]

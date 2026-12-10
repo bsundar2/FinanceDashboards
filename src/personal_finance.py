@@ -18,6 +18,7 @@ from src.constants.gsheets import (
     DEFAULT_HOLDINGS_SPREADSHEET_NAME,
     DIVIDENDS_LEDGER_SHEET_NAME,
     HOLDINGS_DUMP_SHEET_NAME,
+    QUOTES_SHEET_NAME,
     HOLDINGS_SPREADSHEET_NAME_ENV_VAR,
     INTEREST_LEDGER_SHEET_NAME,
 )
@@ -693,6 +694,12 @@ def load_holdings() -> pd.DataFrame:
     account), from the spreadsheet named by HOLDINGS_SPREADSHEET_NAME
     (RH_Sheets by default)."""
     return read_from_sheets(HOLDINGS_DUMP_SHEET_NAME, _holdings_spreadsheet_name())
+
+
+def load_quotes() -> pd.DataFrame:
+    """The holdings spreadsheet's `quotes` tab (Google Finance prices), raw.
+    Empty when the tab doesn't exist."""
+    return read_from_sheets(QUOTES_SHEET_NAME, _holdings_spreadsheet_name())
 
 
 def net_worth_accounts(values: list[list], months: pd.PeriodIndex) -> pd.DataFrame:
