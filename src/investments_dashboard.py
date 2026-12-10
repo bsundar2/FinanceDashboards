@@ -12,7 +12,6 @@ def __():
     import pandas as pd
 
     from src import investments as inv
-    from src import live_quotes
     from src import personal_finance as pf
     from src.dashboard_nav import INVESTMENTS, nav_html
     from src.finance_ui import STYLE, fold, kpi_row, kpi_tile, money, stat_tile, table
@@ -25,7 +24,6 @@ def __():
         inv,
         kpi_row,
         kpi_tile,
-        live_quotes,
         mo,
         money,
         nav_html,
@@ -76,17 +74,17 @@ def __(pd, pf, reload):
 
 
 @app.cell
-def __(holdings, inv, live, live_quotes, load_error, pf):
+def __(holdings, inv, live, load_error):
     # ── Live prices over the pipeline's (its are up to ~5 hours old) ────────
     live_holdings, quote_note = holdings, ""
     if live.value and not load_error and not holdings.empty:
         try:
-            _quotes = live_quotes.parse_quotes(pf.load_quotes())
+            _quotes = inv.quotes_from_holdings(holdings)
             live_holdings = inv.apply_live_quotes(holdings, _quotes)
             _n = int(live_holdings["Live"].sum())
             quote_note = (
-                f"live prices for {_n} of {len(live_holdings)} holdings "
-                "(Google Finance quotes tab)"
+                f"values at Google Finance prices for {_n} of "
+                f"{len(live_holdings)} holdings"
             )
         except Exception as e:  # fall back to the pipeline's prices
             quote_note = f"live prices unavailable ({e}); using the sheet's"
