@@ -31,7 +31,7 @@ def package(out_dir: Path = ROOT / "dist") -> Path:
     target = out_dir / "budget-setup.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(SKILL.rglob("*")):
-            if path.is_file() and "__pycache__" not in path.parts:
+            if path.is_file() and not {"__pycache__", "evals"} & set(path.parts):
                 archive.write(path, Path("budget-setup") / path.relative_to(SKILL))
     return target
 
