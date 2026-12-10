@@ -16,3 +16,6 @@ venv/
 /data/
 .idea
 .vscode/
+
+# Built skill package
+/dist/

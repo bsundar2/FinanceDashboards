@@ -1262,8 +1262,27 @@ def main():
         help="a plan CSV from the Budget Planner page (group, category, "
         "yearly_budget): its categories and yearly amounts replace the defaults",
     )
+    parser.add_argument("--name", default="", help="your name (Settings tab)")
+    parser.add_argument(
+        "--partner", default="", help="your partner's name; leave out if just you"
+    )
+    parser.add_argument(
+        "--paychecks",
+        type=int,
+        default=24,
+        help="your paychecks per year (24 twice a month, 26 every other week, 12 monthly)",
+    )
+    parser.add_argument(
+        "--partner-paychecks", type=int, default=24, help="your partner's, the same way"
+    )
     args = parser.parse_args()
-    spec = BudgetSpec(year=args.year)
+    spec = BudgetSpec(
+        name=args.name,
+        partner=args.partner,
+        year=args.year,
+        paychecks_per_year=args.paychecks,
+        partner_paychecks_per_year=args.partner_paychecks,
+    )
     if args.budgets:
         spec.categories = categories_from_csv(args.budgets)
     build_workbook(spec).save(args.out)
