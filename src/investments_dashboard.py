@@ -56,12 +56,6 @@ def __(mo):
 
 
 @app.cell
-def __(mo):
-    live = mo.ui.checkbox(value=True, label="Live prices (Google Finance)")
-    return (live,)
-
-
-@app.cell
 def __(pd, pf, reload):
     # ── The pipeline's holdings_dump tab (re-runs on Reload) ────────────────
     if reload.value:  # Reload skips the shared cache
@@ -74,10 +68,10 @@ def __(pd, pf, reload):
 
 
 @app.cell
-def __(holdings, inv, live, load_error):
+def __(holdings, inv, load_error):
     # ── Live prices over the pipeline's (its are up to ~5 hours old) ────────
     live_holdings, quote_note = holdings, ""
-    if live.value and not load_error and not holdings.empty:
+    if not load_error and not holdings.empty:
         try:
             _quotes = inv.quotes_from_holdings(holdings)
             live_holdings = inv.apply_live_quotes(holdings, _quotes)
@@ -153,7 +147,6 @@ def __(
     inv,
     kpi_row,
     kpi_tile,
-    live,
     mo,
     money,
     pd,
@@ -218,7 +211,6 @@ def __(
       <div class="t-controls">
         <div>{account_pick}</div>
         <div>{sort_pick}</div>
-        <div>{live}</div>
       </div>
       {kpi_row("Portfolio", [kpi_tile("Value", _figures["value"], f"{len(shown)} holding{'' if len(shown) == 1 else 's'}", "amb"), _day, _total, _invested])}
     </div>""")
