@@ -75,11 +75,6 @@ def __(holdings, inv, load_error):
         try:
             _quotes = inv.quotes_from_holdings(holdings)
             live_holdings = inv.apply_live_quotes(holdings, _quotes)
-            _n = int(live_holdings["Live"].sum())
-            quote_note = (
-                f"values at Google Finance prices for {_n} of "
-                f"{len(live_holdings)} holdings"
-            )
         except Exception as e:  # fall back to the pipeline's prices
             quote_note = f"live prices unavailable ({e}); using the sheet's"
     return live_holdings, quote_note
