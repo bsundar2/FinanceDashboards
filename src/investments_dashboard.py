@@ -187,15 +187,13 @@ def __(
         kpi_tile(
             "Total change",
             _figures["total_change"],
-            f"{_pct(_figures['total_pct'])}{_coverage(_figures['cost_coverage'], 'has a cost')}",
+            _pct(_figures["total_pct"]),
         )
         if _figures["total_change"] == _figures["total_change"]
         else stat_tile("Total change", "–", "No cost reported", "amb")
     )
     _invested = (
-        kpi_tile(
-            "Invested", _figures["invested"], "cost of the holdings with one", "amb"
-        )
+        kpi_tile("Invested", _figures["invested"], "", "amb")
         if _figures["invested"] == _figures["invested"]
         else ""
     )
