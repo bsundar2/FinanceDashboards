@@ -75,11 +75,6 @@ def __(holdings, inv, load_error):
         try:
             _quotes = inv.quotes_from_holdings(holdings)
             live_holdings = inv.apply_live_quotes(holdings, _quotes)
-            _n = int(live_holdings["Live"].sum())
-            quote_note = (
-                f"values at Google Finance prices for {_n} of "
-                f"{len(live_holdings)} holdings"
-            )
         except Exception as e:  # fall back to the pipeline's prices
             quote_note = f"live prices unavailable ({e}); using the sheet's"
     return live_holdings, quote_note
@@ -187,15 +182,13 @@ def __(
         kpi_tile(
             "Total change",
             _figures["total_change"],
-            f"{_pct(_figures['total_pct'])}{_coverage(_figures['cost_coverage'], 'has a cost')}",
+            _pct(_figures["total_pct"]),
         )
         if _figures["total_change"] == _figures["total_change"]
         else stat_tile("Total change", "–", "No cost reported", "amb")
     )
     _invested = (
-        kpi_tile(
-            "Invested", _figures["invested"], "cost of the holdings with one", "amb"
-        )
+        kpi_tile("Invested", _figures["invested"], "", "amb")
         if _figures["invested"] == _figures["invested"]
         else ""
     )
@@ -283,7 +276,7 @@ def __(fold, html, live_holdings, mo, pf, shown, stat_tile, table):
         stat_tile(
             "Securities",
             str(_d["positions"]),
-            "one per ticker",
+            "",
             "amb",
         ),
         stat_tile(
