@@ -276,7 +276,7 @@ def __(fold, html, live_holdings, mo, pf, shown, stat_tile, table):
         stat_tile(
             "Securities",
             str(_d["positions"]),
-            "one per ticker",
+            "",
             "amb",
         ),
         stat_tile(
