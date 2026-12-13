@@ -135,6 +135,9 @@ def export_page(slug: str, notebook: str, out: Path, work: Path) -> None:
 
 
 def build(out: Path, client_id: str) -> None:
+    # marimo export runs with cwd set to a temp dir, so a relative path would
+    # land there and be thrown away with it
+    out = out.resolve()
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)

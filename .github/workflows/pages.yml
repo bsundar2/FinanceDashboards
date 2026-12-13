@@ -32,7 +32,8 @@ jobs:
           cache: pip
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        # uv: marimo's html-wasm export needs it to resolve local imports
+        run: pip install -r requirements.txt uv
 
       - name: Build the site
         env:
