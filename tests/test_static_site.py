@@ -179,6 +179,43 @@ class TestOnAServer:
         ].tolist() == [1]
 
 
+def _fake_export(page: Path, chunk: str = "x", bundle: str = "zip") -> None:
+    (page / "assets").mkdir(parents=True)
+    (page / "assets" / "index-1.js").write_text(chunk)
+    (page / "public").mkdir()
+    (page / "public" / "findash_src.zip").write_text(bundle)
+    (page / "index.html").write_text(
+        '<script src="./assets/index-1.js"></script><link href="./favicon.ico">'
+    )
+
+
+class TestSharedAssets:
+    def test_identical_pages_share_one_copy_of_assets_and_public(self, tmp_path):
+        build = _load_build_script()
+        for slug in ("a", "b"):
+            _fake_export(tmp_path / slug)
+        build.share_assets(tmp_path, ["a", "b"])
+        assert (tmp_path / "assets" / "index-1.js").read_text() == "x"
+        assert (tmp_path / "public" / "findash_src.zip").read_text() == "zip"
+        for slug in ("a", "b"):
+            assert not (tmp_path / slug / "assets").exists()
+            assert not (tmp_path / slug / "public").exists()
+            html = (tmp_path / slug / "index.html").read_text()
+            # only the assets move; the page's own files stay beside it
+            assert '"../assets/index-1.js"' in html and '"./favicon.ico"' in html
+
+    def test_a_page_whose_files_differ_keeps_its_own(self, tmp_path):
+        build = _load_build_script()
+        _fake_export(tmp_path / "a")
+        _fake_export(tmp_path / "b", bundle="other")
+        build.share_assets(tmp_path, ["a", "b"])
+        # notebook_location() follows the assets, so they stay with public/
+        assert (tmp_path / "b" / "assets").is_dir()
+        assert (tmp_path / "b" / "public" / "findash_src.zip").read_text() == "other"
+        assert '"./assets/' in (tmp_path / "b" / "index.html").read_text()
+        assert not (tmp_path / "a" / "assets").exists()
+
+
 class TestBuild:
     def test_the_bundled_modules_import_without_pygsheets(self, tmp_path):
         """The browser unpacks only these modules, and has no pygsheets (or
