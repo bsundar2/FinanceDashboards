@@ -21,6 +21,7 @@ browser):
 """
 
 import argparse
+import filecmp
 import json
 import os
 import re
@@ -135,6 +136,46 @@ def export_page(slug: str, notebook: str, out: Path, work: Path) -> None:
     source_archive(target / "public" / "findash_src.zip")
 
 
+def _same_tree(a: Path, b: Path) -> bool:
+    files_a = sorted(p.relative_to(a) for p in a.rglob("*") if p.is_file())
+    files_b = sorted(p.relative_to(b) for p in b.rglob("*") if p.is_file())
+    return files_a == files_b and all(
+        filecmp.cmp(a / f, b / f, shallow=False) for f in files_a
+    )
+
+
+SHARED_DIRS = ("assets", "public")
+
+
+def share_assets(out: Path, slugs: list[str]) -> None:
+    """Every page's export carries the same ~240 marimo asset files. Keep one
+    copy in out/assets and point each page at it, so moving between pages hits
+    the browser cache instead of fetching them all again (which also got
+    GitHub Pages answering 503, leaving the page on its loader for good).
+    The chunks load each other relative to their own URL (import.meta.url),
+    so only the pages' index.html refer to the folder.
+
+    marimo works out mo.notebook_location() from where its scripts are served,
+    so with shared assets it is the site root for every page: public/ (the
+    source bundle) moves up beside assets/ too. Both go together, or neither:
+    a page whose copies differ keeps its own."""
+    for slug in slugs:
+        page = out / slug
+        if not all((page / d).is_dir() for d in SHARED_DIRS):
+            continue
+        if not all(
+            not (out / d).exists() or _same_tree(page / d, out / d) for d in SHARED_DIRS
+        ):
+            continue
+        for d in SHARED_DIRS:
+            if (out / d).exists():
+                shutil.rmtree(page / d)
+            else:
+                shutil.move(page / d, out / d)
+        index = page / "index.html"
+        index.write_text(index.read_text().replace("./assets/", "../assets/"))
+
+
 def build(out: Path, client_id: str) -> None:
     # marimo export runs with cwd set to a temp dir, so a relative path would
     # land there and be thrown away with it
@@ -151,6 +192,7 @@ def build(out: Path, client_id: str) -> None:
         (work / HEAD_NAME).write_text(head_html(config))
         for slug, notebook in PAGES:
             export_page(slug, notebook, out, work)
+    share_assets(out, [slug for slug, _ in PAGES])
     (out / "index.html").write_text(
         '<!doctype html><meta charset="utf-8"><title>Finance dashboards</title>'
         '<meta name="color-scheme" content="dark">'
