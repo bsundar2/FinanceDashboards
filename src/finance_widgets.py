@@ -255,3 +255,230 @@ class PickList(anywidget.AnyWidget):
     options = traitlets.List(traitlets.List()).tag(sync=True)
     selected = traitlets.List(traitlets.Unicode()).tag(sync=True)
     storage_key = traitlets.Unicode("picks").tag(sync=True)
+
+
+# The Budget Planner's editor: one row per sub-category, grouped, with an
+# input for the planned yearly amount that starts at the suggestion. Typed
+# amounts are kept in the browser's localStorage (like PickList's picks) and
+# merged in when the widget draws, so they survive a reload and a change to
+# the page's growth or basis controls, which draw a new widget with new
+# suggestions. `values` hands the plan (category -> yearly amount) to Python.
+_PLAN_ESM = r"""
+const money = (v) =>
+  (v < 0 ? "-$" : "$") + Math.round(Math.abs(v)).toLocaleString("en-US");
+
+function render({ model, el }) {
+  const storageKey = model.get("storage_key");
+  const rows = model.get("rows").map(
+    ([group, category, current, pace, last, fixed, oneOff, suggested]) => ({
+      group, category, current, pace, last, fixed, oneOff, suggested,
+    })
+  );
+  const known = new Set(rows.map((r) => r.category));
+  let typed = {};
+  try {
+    typed = JSON.parse(localStorage.getItem(storageKey) || "{}") || {};
+  } catch (e) {}
+  // A saved amount equal to the suggestion is no override at all
+  for (const r of rows) if (typed[r.category] === r.suggested) delete typed[r.category];
+
+  const plan = (r) => (r.category in typed ? typed[r.category] : r.suggested);
+  const save = () => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(typed));
+    } catch (e) {}
+  };
+  const push = () => {
+    const values = {};
+    rows.forEach((r) => (values[r.category] = plan(r)));
+    model.set("values", values);
+    model.save_changes();
+  };
+
+  const head = document.createElement("div");
+  head.className = "head";
+  const count = document.createElement("span");
+  count.className = "count";
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.textContent = "Reset all to suggested";
+  head.append(count, reset);
+
+  const wrap = document.createElement("div");
+  wrap.className = "wrap";
+  const tbl = document.createElement("table");
+  tbl.innerHTML =
+    "<thead><tr><th>Category</th><th>Plan</th><th>Suggested</th>" +
+    "<th>Budget now</th><th>Pace</th><th>Last year</th><th>Fixed</th></tr></thead>";
+  const body = document.createElement("tbody");
+  tbl.append(body);
+  wrap.append(tbl);
+  const extra = document.createElement("div");
+  extra.className = "extra";
+  el.append(head, wrap, extra);
+
+  const totalCells = (cells, list) => {
+    cells.plan.textContent = money(list.reduce((a, r) => a + plan(r), 0));
+    cells.sugg.textContent = money(list.reduce((a, r) => a + r.suggested, 0));
+    cells.current.textContent = money(list.reduce((a, r) => a + r.current, 0));
+    cells.pace.textContent = money(list.reduce((a, r) => a + r.pace, 0));
+    cells.last.textContent = money(list.reduce((a, r) => a + r.last, 0));
+    cells.fixed.textContent = money(list.reduce((a, r) => a + r.fixed, 0));
+  };
+  const totalRow = (cls, label) => {
+    const tr = document.createElement("tr");
+    tr.className = cls;
+    const cells = {};
+    const first = document.createElement("td");
+    first.textContent = label;
+    tr.append(first);
+    for (const k of ["plan", "sugg", "current", "pace", "last", "fixed"]) {
+      cells[k] = document.createElement("td");
+      cells[k].className = "num";
+      tr.append(cells[k]);
+    }
+    return { tr, cells };
+  };
+
+  const groups = [...new Set(rows.map((r) => r.group))];
+  const groupTotals = [];
+  const rowViews = [];
+  for (const g of groups) {
+    const list = rows.filter((r) => r.group === g);
+    const gt = totalRow("group", g);
+    body.append(gt.tr);
+    groupTotals.push({ cells: gt.cells, list });
+    for (const r of list) {
+      const tr = document.createElement("tr");
+      const name = document.createElement("td");
+      name.className = "name";
+      name.textContent = r.category;
+      const planCell = document.createElement("td");
+      planCell.className = "plan";
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = "0";
+      input.step = "10";
+      input.inputMode = "decimal";
+      input.oninput = () => {
+        const v = parseFloat(input.value);
+        if (Number.isFinite(v) && v !== r.suggested) typed[r.category] = v;
+        else delete typed[r.category];
+        save();
+        push();
+        refresh();
+      };
+      const undo = document.createElement("button");
+      undo.type = "button";
+      undo.className = "undo";
+      undo.textContent = "↺";
+      undo.title = "Back to the suggestion";
+      undo.onclick = () => {
+        delete typed[r.category];
+        save();
+        push();
+        input.value = r.suggested;
+        refresh();
+      };
+      planCell.append(input, undo);
+      tr.append(name, planCell);
+      const cell = (v, title) => {
+        const td = document.createElement("td");
+        td.className = "num";
+        td.textContent = v ? money(v) : "–";
+        if (title) td.title = title;
+        tr.append(td);
+      };
+      cell(r.suggested, r.oneOff ? `includes ${money(r.oneOff)} of one-offs` : "");
+      cell(r.current);
+      cell(r.pace);
+      cell(r.last);
+      cell(r.fixed);
+      body.append(tr);
+      rowViews.push({ r, tr, input, undo });
+    }
+  }
+  const grand = totalRow("grand", "Total");
+  body.append(grand.tr);
+
+  const refresh = () => {
+    let edited = 0;
+    for (const { r, tr, input, undo } of rowViews) {
+      const isEdited = r.category in typed;
+      if (isEdited) edited++;
+      tr.classList.toggle("edited", isEdited);
+      undo.style.visibility = isEdited ? "visible" : "hidden";
+      if (document.activeElement !== input) input.value = plan(r);
+    }
+    groupTotals.forEach(({ cells, list }) => totalCells(cells, list));
+    totalCells(grand.cells, rows);
+    count.textContent = edited ? `${edited} changed from the suggestion` : "No changes yet";
+    reset.disabled = edited === 0;
+    const stale = Object.keys(typed).filter((k) => !known.has(k)).length;
+    extra.textContent = stale
+      ? `${stale} saved amount${stale > 1 ? "s" : ""} for categories not listed here`
+      : "";
+  };
+  reset.onclick = () => {
+    typed = {};
+    save();
+    push();
+    refresh();
+  };
+  refresh();
+  // Tell Python what was restored from the browser
+  push();
+}
+export default { render };
+"""
+
+_PLAN_CSS = """
+:host { display: block; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 0.7rem; margin: 0 0 0.5rem; }
+.count { font: 0.75rem 'IBM Plex Mono', monospace; color: #8a93a6; }
+.head button {
+  font: 0.75rem 'IBM Plex Mono', monospace; color: #8a93a6; background: transparent;
+  border: 1px solid #1e2330; border-radius: 999px; padding: 0.25rem 0.7rem; cursor: pointer;
+}
+.head button:hover:not(:disabled) { color: #e8edf5; border-color: #3a4256; }
+.head button:disabled { opacity: 0.4; cursor: default; }
+.wrap { overflow-x: auto; border: 1px solid #1e2330; border-radius: 3px; background: #0f1218; }
+table { width: 100%; border-collapse: collapse; font: 0.78rem 'IBM Plex Mono', monospace; color: #c8d0e0; }
+th {
+  position: sticky; top: 0; background: #0f1218; color: #8a93a6; font-weight: 500;
+  text-align: right; padding: 0.5rem 0.7rem; white-space: nowrap; border-bottom: 1px solid #1e2330;
+}
+th:first-child { text-align: left; }
+td { padding: 0.3rem 0.7rem; border-bottom: 1px solid #161a22; white-space: nowrap; }
+td.num, td.plan { text-align: right; color: #8a93a6; }
+td.name { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+tr.group td { background: #141821; color: #e8edf5; font-weight: 600; padding-top: 0.5rem; }
+tr.group td.num { color: #e8edf5; }
+tr.grand td { color: #E8890C; font-weight: 600; border-top: 1px solid #3a4256; border-bottom: 0; }
+tr.edited td.name { color: #E8890C; }
+td input {
+  width: 6.5rem; font: inherit; color: #e8edf5; background: #0a0c0f; text-align: right;
+  border: 1px solid #1e2330; border-radius: 3px; padding: 0.25rem 0.4rem;
+}
+td input:focus { outline: none; border-color: #E8890C; }
+tr.edited td input { border-color: #E8890C; color: #E8890C; }
+.undo { font: inherit; color: #8a93a6; background: transparent; border: 0; cursor: pointer; padding: 0 0.3rem; }
+.undo:hover { color: #E8890C; }
+.extra { margin-top: 0.4rem; font: 0.72rem 'IBM Plex Mono', monospace; color: #8a93a6; }
+.extra:empty { display: none; }
+"""
+
+
+class BudgetEditor(anywidget.AnyWidget):
+    """The plan's editor. `rows` are [group, category, current, pace,
+    last_year, fixed, one_off, suggested] lists (budget_planner.ROW_COLUMNS
+    order, yearly dollars); each category gets an input starting at its
+    suggestion. Amounts typed over a suggestion are kept in localStorage under
+    `storage_key`; `values` is category -> the amount planned, which Python
+    reads."""
+
+    _esm = _PLAN_ESM
+    _css = _PLAN_CSS
+    rows = traitlets.List(traitlets.List()).tag(sync=True)
+    storage_key = traitlets.Unicode("plan").tag(sync=True)
+    values = traitlets.Dict().tag(sync=True)

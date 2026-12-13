@@ -43,6 +43,11 @@ jobs:
           SPENDING_DASHBOARD_URL: ${{ vars.SPENDING_DASHBOARD_URL }}
         run: python scripts/build_static.py --out dist
 
+      # The slide deck (docs/, a Marp export) was the Pages site before the
+      # dashboards; it stays published under /deck/
+      - name: Add the slide deck
+        run: cp -r docs dist/deck
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

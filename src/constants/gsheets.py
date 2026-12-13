@@ -23,3 +23,7 @@ HOLDINGS_DUMP_SHEET_NAME = "holdings_dump"
 
 # The pipeline's persistent dividend ledger, in the same spreadsheet
 DIVIDENDS_LEDGER_SHEET_NAME = "dividends_ledger"
+
+# The pipeline's persistent interest ledger (interest earned, every linked
+# account), in the same spreadsheet
+INTEREST_LEDGER_SHEET_NAME = "interest_ledger"

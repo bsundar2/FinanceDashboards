@@ -54,7 +54,6 @@ def __(ready):
         kpi_row,
         kpi_tile,
         legend,
-        lines_svg,
         money,
         stacked_bars_svg,
         stat_tile,
@@ -73,7 +72,6 @@ def __(ready):
         kpi_row,
         kpi_tile,
         legend,
-        lines_svg,
         mo,
         money,
         nav_html,
@@ -113,7 +111,8 @@ def __(mo):
 @app.cell
 async def __(mo, pd, pf, reload):
     # ── Load the budget spreadsheet (re-runs on Reload) ─────────────────────
-    reload.value
+    if reload.value:  # Reload skips the shared cache
+        pf.clear_sheet_cache()
     spreadsheet_name = pf.budget_spreadsheet_name()
     today = pd.Timestamp.today().normalize()
     try:
@@ -128,12 +127,6 @@ async def __(mo, pd, pf, reload):
 async def __(pf, reload, spreadsheet_name, today, load_error):
     # ── Optional extras: each leaves its section out if it can't be read ────
     reload.value
-    _year = pf.budget_year(spreadsheet_name, today)
-    previous_expenses = (
-        None
-        if load_error
-        else await pf.aload_previous_year_expenses(spreadsheet_name, _year, today)
-    )
     try:
         dividends = pf.parse_dividends(await pf.aload_dividends())
         dividends_error = None
@@ -143,7 +136,18 @@ async def __(pf, reload, spreadsheet_name, today, load_error):
         projected_dividends = await pf.aload_projected_dividends()
     except Exception:
         projected_dividends = None
-    return dividends, dividends_error, previous_expenses, projected_dividends
+    try:
+        interest = pf.parse_interest(await pf.aload_interest())
+        interest_error = None
+    except Exception as e:
+        interest, interest_error = None, f"{type(e).__name__}: {e}"
+    return (
+        dividends,
+        dividends_error,
+        interest,
+        interest_error,
+        projected_dividends,
+    )
 
 
 @app.cell
@@ -315,6 +319,7 @@ def __(
     budget_items,
     dividends,
     header_html,
+    interest,
     kpi_row,
     kpi_tile,
     months,
@@ -356,6 +361,19 @@ def __(
         kpi_tile("Dividends", _paid, "paid", "pos") if _paid is not None else ""
     )
 
+    # Interest from the ledger, with joint accounts at half. Without a ledger
+    # (or with no rows) it's the Savings Log's hand-kept figure, as before;
+    # with both, the tile shows the Savings Log's figure too so a mismatch is
+    # visible.
+    if interest is not None and not interest.empty:
+        _interest = pf.interest_by_month(interest, months).sum().sum()
+        _sub = "ledger" + (
+            " · joint accounts at 50%" if interest["joint"].any() else ""
+        )
+        _interest_tile = kpi_tile("Interest", _interest, _sub, "pos")
+    else:
+        _interest_tile = _logged("interest", "Interest")
+
     _match = budget_items.get("401k_match", (0.0, 0.0))[0]
     _rates = pf.savings_rates(budget_items, savings.sum())
 
@@ -379,7 +397,7 @@ def __(
       ])}
       {kpi_row("Investment income", [
           _dividend_tile,
-          _logged("interest", "Interest"),
+          _interest_tile,
           _logged("stock_gain", "Realized gain/loss"),
           kpi_tile("Market change", _market, f"{_share:.1%} of the net worth change · after contributions and 401(k)"),
       ])}
@@ -488,90 +506,6 @@ def __(
 
 
 @app.cell
-def __(budgets, everyday, mo, pf, previous_expenses):
-    # ── Pick what to compare with last year ─────────────────────────────────
-    ALL_SPENDING = "All spending"
-    _have_last_year = previous_expenses is not None and len(previous_expenses)
-    _categories = (
-        sorted(set(everyday["category"]) | set(previous_expenses["category"]))
-        if _have_last_year
-        else []
-    )
-    _groups = list(dict.fromkeys(budgets["group"])) + [pf.OTHER_GROUP]
-    trend_scope = mo.ui.dropdown(
-        options={
-            ALL_SPENDING: "",
-            **{f"{g} (group)": f"g:{g}" for g in _groups},
-            **{c: f"c:{c}" for c in _categories},
-        },
-        value=ALL_SPENDING,
-    )
-    return ALL_SPENDING, trend_scope
-
-
-@app.cell
-def __(
-    ALL_SPENDING,
-    PALETTE,
-    budgets,
-    everyday,
-    fold,
-    html,
-    legend,
-    lines_svg,
-    mo,
-    money,
-    month_labels,
-    months,
-    pf,
-    previous_expenses,
-    table,
-    trend_scope,
-):
-    # ── Year over year, month by month ──────────────────────────────────────
-    mo.stop(previous_expenses is None or not len(previous_expenses))
-    _kind, _, _name = trend_scope.value.partition(":")
-    _yoy = pf.monthly_year_over_year(
-        everyday,
-        previous_expenses,
-        budgets,
-        months,
-        group=_name if _kind == "g" else None,
-        category=_name if _kind == "c" else None,
-    )
-    _label = _name or ALL_SPENDING
-    _colors = [PALETTE[0], "#8a93a6"]
-    _chart = lines_svg(
-        month_labels,
-        {"This year": list(_yoy["this_year"]), "Last year": list(_yoy["last_year"])},
-        _colors,
-        dashed=("Last year",),
-    )
-    _rows = [
-        [
-            (m, "tk"),
-            (money(r.this_year), ""),
-            (money(r.last_year), ""),
-            (
-                money(r.this_year - r.last_year, signed=True),
-                "neg" if r.this_year > r.last_year else "pos",
-            ),
-        ]
-        for m, r in zip(month_labels, _yoy.itertuples())
-    ]
-    _this, _last = _yoy["this_year"].sum(), _yoy["last_year"].sum()
-    mo.Html(f"""
-    <div class="terminal">
-      <div class="t-section">Year over year · {html.escape(_label)} · {money(_this)} against {money(_last)}</div>
-      <div class="t-controls">{trend_scope}</div>
-      {legend(["This year", "Last year"], _colors)}
-      <div class="t-chart">{_chart}</div>
-      {fold(f"{len(_rows)} months", f"{money(_this - _last, signed=True)} against last year", table(["Month", "This year", "Last year", "Change"], _rows), "neg" if _this > _last else "pos")}
-    </div>""")
-    return
-
-
-@app.cell
 def __(
     include_one_offs,
     budgets,
@@ -658,7 +592,6 @@ def __(
     mo,
     money,
     pf,
-    previous_expenses,
     table,
     today,
 ):
@@ -691,14 +624,6 @@ def __(
             f"""
         <div class="t-section">{_month.strftime("%B")} against the {_n} month{"s" if _n > 1 else ""} before it</div>
         {fold(f"{len(_rows_m)} biggest changes", f"{money(_movers["change"].sum(), signed=True)} in total", table(["Category", _month.strftime("%b"), f"Average of previous {_n}", "Change", "%"], _rows_m))}"""
-        )
-    if previous_expenses is not None and len(previous_expenses):
-        _yoy = pf.year_over_year(expenses[expenses["date"] <= today], previous_expenses)
-        _rows_y = _rows(_yoy.head(10), "this_year", "last_year")
-        _blocks.append(
-            f"""
-        <div class="t-section">This year so far against the same stretch of last year</div>
-        {fold(f"{len(_rows_y)} biggest changes", f"{money(_yoy["change"].sum(), signed=True)} in total", table(["Category", "This year", "Last year", "Change", "%"], _rows_y))}"""
         )
     mo.stop(not _blocks)
     mo.Html(f"""
@@ -948,6 +873,68 @@ def __(
       {legend([html.escape(n) for n in _names], _colors)}
       <div class="t-chart">{stacked_bars_svg(month_labels, {html.escape(n): list(_by_month[n]) for n in _names}, _colors, line=list(_by_month.sum(axis=1)))}</div>
       {fold(f"{len(_payer_rows)} biggest payers", f"{money(_payers['total'].sum())}", table(["Security", "Received", "Payments"], _payer_rows), "pos")}
+    </div>""")
+    return
+
+
+@app.cell
+def __(
+    PALETTE,
+    fold,
+    html,
+    interest,
+    interest_error,
+    kpi_row,
+    kpi_tile,
+    legend,
+    mo,
+    money,
+    month_labels,
+    months,
+    pf,
+    savings_log,
+    stacked_bars_svg,
+    table,
+    year,
+):
+    # ── 6. Interest income, from the pipeline's interest ledger ─────────────
+    def _note(text):
+        return mo.Html(
+            f'<div class="terminal"><div class="t-section">6 · Interest income</div><div class="t-note">{text}</div></div>'
+        )
+
+    mo.stop(
+        interest is None,
+        _note(
+            f"Couldn't read the interest ledger ({html.escape(str(interest_error))})."
+        ),
+    )
+    mo.stop(interest.empty, _note("The interest ledger has no rows yet."))
+    _by_month = pf.interest_by_month(interest, months)
+    _accounts = pf.interest_by_account(interest, year)
+    _names = [n for n in _by_month.columns if _by_month[n].abs().sum() > 0]
+    _colors = [PALETTE[i % len(PALETTE)] for i in range(len(_names))]
+    _total = _by_month.sum().sum()
+    _joint = _accounts[_accounts["joint"]]
+    _rows = [
+        [
+            (html.escape(r.label), "tk"),
+            (money(r.share), "pos"),
+            (money(r.full) + (" · joint, 50%" if r.joint else ""), ""),
+            (str(r.count), ""),
+        ]
+        for r in _accounts.itertuples()
+    ]
+    mo.Html(f"""
+    <div class="terminal">
+      <div class="t-section">6 · Interest income</div>
+      {kpi_row("From the interest ledger", [
+          kpi_tile("This year", _total, f"{money(_total / len(months))} / month so far · your share", "pos"),
+          kpi_tile("Joint accounts", _joint["full"].sum(), "joint account totals · full amount", "pos") if not _joint.empty else "",
+      ])}
+      {legend([html.escape(n) for n in _names], _colors)}
+      <div class="t-chart">{stacked_bars_svg(month_labels, {html.escape(n): list(_by_month[n]) for n in _names}, _colors, line=list(_by_month.sum(axis=1)))}</div>
+      {fold(f"{len(_rows)} accounts", f"{money(_accounts['share'].sum())}", table(["Account", "Your share", "Interest paid", "Payments"], _rows), "pos")}
     </div>""")
     return
 

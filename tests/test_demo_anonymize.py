@@ -221,7 +221,12 @@ class TestAnonymize:
         _, wb = demo
         assert wb.sheetnames[:5] == ["Expense Log", "Budget", "Savings Log", "Net Worth",
                                      "Dashboard"]  # fmt: skip
-        assert {"holdings_dump", "dividends_ledger", "Stocks"} <= set(wb.sheetnames)
+        assert {
+            "holdings_dump",
+            "dividends_ledger",
+            "interest_ledger",
+            "Stocks",
+        } <= set(wb.sheetnames)
 
     def test_expense_log_is_a_fresh_year_in_the_same_columns(self, demo):
         _, wb = demo

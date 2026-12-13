@@ -1,4 +1,4 @@
-from src.finance_widgets import PickList, ShareBar
+from src.finance_widgets import BudgetEditor, PickList, ShareBar
 
 
 def test_share_bar_defaults_to_nothing_selected():
@@ -32,3 +32,16 @@ def test_pick_list_starts_with_nothing_picked():
 
 def test_pick_list_syncs_what_the_page_needs():
     assert {"options", "selected", "storage_key"} <= set(PickList().keys)
+
+
+def test_budget_editor_starts_with_no_plan_until_the_page_draws():
+    editor = BudgetEditor(
+        rows=[["Food", "Groceries", 1, 2, 3, 4, 5, 6]], storage_key="p"
+    )
+
+    assert editor.values == {}
+    assert editor.storage_key == "p"
+
+
+def test_budget_editor_syncs_what_the_page_needs():
+    assert {"rows", "storage_key", "values"} <= set(BudgetEditor().keys)

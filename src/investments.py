@@ -74,6 +74,71 @@ def positions(holdings: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+# A live quote is only used when shares x price is within this share of the
+# holding's own market value, so a symbol Yahoo means differently (a 401(k)
+# fund code, a crypto ticker) can't put a wrong price on it. Same rule as
+# FinanceToSheets's own quote lookup.
+QUOTE_TOLERANCE = 0.30
+
+
+def quotes_from_holdings(holdings: pd.DataFrame) -> pd.DataFrame:
+    """The holdings' own Price, Previous Close and Quote Date, indexed by
+    symbol, for apply_live_quotes(). FinanceToSheets writes Price and Previous
+    Close as GOOGLEFINANCE formulas, which Google keeps current between the
+    pipeline's runs, so the sheet's prices are fresher than its Market Value
+    (SimpleFIN's, as of the run). Rows without a numeric positive price are
+    left out; a symbol held in several accounts counts once."""
+    symbol = _column(holdings, "Symbol").fillna("").astype(str).str.strip()
+    quotes = pd.DataFrame(
+        {
+            "Price": pd.to_numeric(_column(holdings, "Price"), errors="coerce"),
+            "Previous Close": pd.to_numeric(
+                _column(holdings, "Previous Close"), errors="coerce"
+            ),
+            "Quote Date": _column(holdings, "Quote Date"),
+        }
+    )
+    quotes.index = symbol
+    quotes = quotes[(quotes.index != "") & (quotes["Price"] > 0)]
+    return quotes[~quotes.index.duplicated()]
+
+
+def apply_live_quotes(holdings: pd.DataFrame, quotes: pd.DataFrame) -> pd.DataFrame:
+    """The holdings with live prices laid over the pipeline's: where a symbol
+    has a quote (indexed by symbol: Price, Previous Close, Quote Date) and
+    shares x price is within QUOTE_TOLERANCE of the holding's market value,
+    its Price, Previous Close and Quote Date are replaced and its Market Value
+    becomes shares x price. Every other row is left as the pipeline wrote it.
+    Returns a copy; also adds a `Live` column (True where replaced)."""
+    out = holdings.copy()
+    out["Live"] = False
+    if out.empty or quotes is None or quotes.empty:
+        return out
+    symbol = _column(out, "Symbol").fillna("").astype(str).str.strip()
+    shares = _number(_column(out, "Shares"))
+    value = _number(_column(out, "Market Value"))
+    price = pd.to_numeric(symbol.map(quotes["Price"]), errors="coerce")
+    previous = pd.to_numeric(symbol.map(quotes["Previous Close"]), errors="coerce")
+    implied = shares * price
+    ok = (
+        price.notna()
+        & (previous > 0)
+        & (shares > 0)
+        & (value > 0)
+        & ((implied - value).abs() <= QUOTE_TOLERANCE * value)
+    )
+    for column in ("Price", "Previous Close", "Quote Date", "Market Value"):
+        if column not in out.columns:
+            out[column] = None
+        out[column] = out[column].astype(object)
+    out.loc[ok, "Price"] = price[ok]
+    out.loc[ok, "Previous Close"] = previous[ok]
+    out.loc[ok, "Quote Date"] = symbol[ok].map(quotes["Quote Date"])
+    out.loc[ok, "Market Value"] = implied[ok]
+    out.loc[ok, "Live"] = True
+    return out
+
+
 def account_label(row) -> str:
     """How an account is named in the page's filter and table."""
     return f"{row['Institution']} · {row['Account']}"

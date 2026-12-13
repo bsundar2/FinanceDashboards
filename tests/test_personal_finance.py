@@ -1,6 +1,7 @@
 import pandas as pd
 import pytest
 
+from src import investments as inv
 from src import personal_finance as pf
 
 TODAY = pd.Timestamp("2026-03-15")
@@ -1096,6 +1097,126 @@ class TestDividends:
         assert rate["per_year"] == 27.5
 
 
+INTEREST_LEDGER = pd.DataFrame(
+    {
+        "Transaction ID": ["a", "b", "c", "d", "e"],
+        "Posted": [
+            "2026-01-02",
+            "2026-02-02",
+            "2026-02-05",
+            "2026-03-04",
+            "2025-12-30",
+        ],
+        "Institution": ["Acme Bank", "Acme Bank", "Globex", "Globex", "Globex"],
+        "Account Name": [
+            "Joint 3.55% APY (6217)",
+            "Joint 3.55% APY (6217)",
+            "High Yield Savings  3.75% APY (5290)",
+            "High Yield Savings  3.75% APY (5290)",
+            "High Yield Savings  3.75% APY (5290)",
+        ],
+        "Description": ["interest"] * 5,
+        "Amount": [100.0, 50.0, "$20.00", 10.0, 7.0],
+    }
+)
+
+
+class TestInterest:
+    def test_joint_accounts_count_half(self):
+        df = pf.parse_interest(INTEREST_LEDGER)
+
+        joint = df[df["joint"]]
+        assert list(joint["amount"]) == [100, 50]
+        assert list(joint["share"]) == [50, 25]
+        solo = df[~df["joint"]]
+        assert list(solo["share"]) == list(solo["amount"])
+
+    def test_account_named_without_its_trailing_id(self):
+        df = pf.parse_interest(INTEREST_LEDGER)
+
+        assert set(df["account"]) == {
+            "Joint 3.55% APY",
+            "High Yield Savings  3.75% APY",
+        }
+
+    def test_joint_is_a_whole_word(self):
+        ledger = INTEREST_LEDGER.iloc[:1].assign(
+            **{"Account Name": "Jointly Owned (1)"}
+        )
+
+        assert not pf.parse_interest(ledger)["joint"].any()
+
+    def test_listed_accounts_are_joint_too(self):
+        df = pf.parse_interest(INTEREST_LEDGER, joint_accounts=["5290"])
+
+        assert df["joint"].all()  # the name-based joint account and the listed one
+
+    def test_list_matches_institution_and_name_case_insensitively(self):
+        df = pf.parse_interest(INTEREST_LEDGER, joint_accounts=[" GLOBEX high "])
+
+        assert df[df["institution"] == "Globex"]["joint"].all()
+
+    def test_list_comes_from_the_env_var(self, monkeypatch):
+        monkeypatch.setenv("JOINT_INTEREST_ACCOUNTS", " 5290 , ,Other")
+
+        assert pf.joint_interest_accounts() == ["5290", "other"]
+        assert pf.parse_interest(INTEREST_LEDGER)["joint"].all()
+        monkeypatch.delenv("JOINT_INTEREST_ACCOUNTS")
+        assert pf.joint_interest_accounts() == []
+        assert pf.parse_interest(INTEREST_LEDGER)["joint"].sum() == 2
+
+    def test_share_is_adjustable(self):
+        df = pf.parse_interest(INTEREST_LEDGER, joint_share=0.6)
+
+        assert df[df["joint"]]["share"].tolist() == [60, 30]
+
+    def test_empty_ledger(self):
+        assert pf.parse_interest(pd.DataFrame()).empty
+
+    def test_by_month_and_account_uses_your_share(self):
+        df = pf.interest_by_month(pf.parse_interest(INTEREST_LEDGER), MONTHS)
+
+        assert list(df["Acme Bank · Joint 3.55% APY"]) == [50, 25, 0]
+        assert list(df["Globex · High Yield Savings  3.75% APY"]) == [0, 20, 10]
+        assert df.to_numpy().sum() == 105  # last year's row isn't in the months
+
+    def test_by_account_for_the_year(self):
+        table = pf.interest_by_account(pf.parse_interest(INTEREST_LEDGER), 2026)
+
+        assert list(table["label"]) == [
+            "Acme Bank · Joint 3.55% APY",
+            "Globex · High Yield Savings  3.75% APY",
+        ]
+        assert list(table["share"]) == [75, 30]  # biggest share first
+        assert list(table["full"]) == [150, 30]
+        assert list(table["joint"]) == [True, False]
+        assert list(table["count"]) == [2, 2]
+
+    def test_by_account_with_no_rows_that_year(self):
+        table = pf.interest_by_account(pf.parse_interest(INTEREST_LEDGER), 2024)
+
+        assert table.empty
+
+
+class TestLoadInterest:
+    def test_reads_the_ledger_tab_from_the_holdings_spreadsheet(self, monkeypatch):
+        seen = {}
+
+        def fake_read(tab, spreadsheet, header_label=None):
+            seen.update(tab=tab, spreadsheet=spreadsheet, header=header_label)
+            return pd.DataFrame()
+
+        monkeypatch.setattr(pf, "read_from_sheets", fake_read)
+        monkeypatch.setattr(pf, "_holdings_spreadsheet_name", lambda: "Holdings")
+
+        assert pf.load_interest().empty
+        assert seen == {
+            "tab": "interest_ledger",
+            "spreadsheet": "Holdings",
+            "header": "Transaction ID",
+        }
+
+
 class TestLoadProjectedDividends:
     def _load(self, monkeypatch, tabs):
         monkeypatch.setattr(pf, "read_values_from_sheets", lambda *a, **k: tabs)
@@ -1111,14 +1232,21 @@ class TestLoadProjectedDividends:
         assert self._load(monkeypatch, {"Stocks": [[], [], ["x"]]}) is None
 
 
-class TestDiversification:
-    @pytest.fixture
-    def inputs(self):
-        return (
-            pf.parse_net_worth(OLD_NET_WORTH, MONTHS),
-            pf.net_worth_accounts(OLD_NET_WORTH, MONTHS),
-        )
+def _positions(symbols, values, descriptions=None):
+    holdings = pd.DataFrame(
+        {
+            "Institution": "Robinhood",
+            "Account Name": "Individual",
+            "Symbol": symbols,
+            "Description": descriptions or [f"{s} Inc" for s in symbols],
+            "Shares": 1,
+            "Market Value": values,
+        }
+    )
+    return inv.positions(holdings), holdings
 
+
+class TestDiversification:
     def test_broad_funds_by_ticker_or_name(self):
         assert pf.is_broad_fund("vti")
         assert pf.is_broad_fund("XYZ", "Vanguard Target Retirement 2050 Fund")
@@ -1128,132 +1256,28 @@ class TestDiversification:
         assert not pf.is_broad_fund("GLD", "SPDR Gold Trust")
         assert not pf.is_broad_fund("BTC", "Bitcoin")
 
-    def test_parts_from_categories_and_securities(self, inputs):
-        net_worth, accounts = inputs
-        d = pf.diversification(net_worth, accounts, OLD_HOLDINGS)
+    def test_shares_of_the_securities(self):
+        d = pf.diversification(inv.positions(OLD_HOLDINGS), OLD_HOLDINGS)
 
-        # Categories 10 / 225 / 340 / 220 are close to three equal slices
-        shares = pd.Series([10, 225, 340, 220]) / 795
-        assert d["mix"] == pytest.approx(
-            (1 / (shares**2).sum() - 1) / (pf.MIX_TARGET - 1) * 100
-        )
-        # Five securities (cash and the I-Bonds row aren't), the fund held
-        # in two retirement sources counted once, 560 in all. VTI, the S&P 500
-        # and Zero Total funds are broad: 390 of 560
-        assert d["positions"] == 5
-        assert d["broad_share"] == pytest.approx(390 / 560)
-        # The biggest single holding is NVDA, 150 of 560 = 27%
-        assert d["top_holdings"][0] == ("NVDA", pytest.approx(150 / 560))
-        assert d["top"] == pytest.approx(
-            (1 - (150 / 560 - pf.TOP_OK) / (pf.TOP_BAD - pf.TOP_OK)) * 100
-        )
-        assert 0 < d["spread"] < 100
-        assert d["largest"] == ("Retirement", pytest.approx(340 / 795))
-        # No Sector Mix column, so that part drops out
-        assert d["sectors"] is None and d["sector_shares"] == []
-        w = {k: v for k, v in pf.DIVERSIFICATION_WEIGHTS.items() if d[k] is not None}
-        assert d["score"] == pytest.approx(
-            sum(w[k] * d[k] for k in w) / sum(w.values())
-        )
+        # Six securities, the fund held in two sources counted once, 566 in
+        # all. VTI, the S&P 500 and Zero Total funds are broad: 390 of 566
+        assert d["positions"] == 6
+        assert d["broad_share"] == pytest.approx(390 / 566)
+        # The biggest single holding is NVDA, 150 of 566
+        assert d["top_holdings"][0] == ("NVDA", pytest.approx(150 / 566))
+        # No Sector Mix column, so no sectors
+        assert d["sector_shares"] == [] and d["sector_coverage"] == 0
 
-    def test_a_broad_fund_is_not_a_concentrated_position(self):
-        values = [
-            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
-            ["", "Brokerage", "ETF", "Robinhood", 100, 100, 100],
-            ["Subtotal – Investments", "", "", "", 100, 100, 100],
-            ["NET WORTH", "", "", "", 100, 100, 100],
-        ]
+    def test_a_broad_fund_is_not_a_single_holding(self):
+        fund = pf.diversification(*_positions(["VTI"], [100], ["Total Market"]))
+        stock = pf.diversification(*_positions(["NVDA"], [100], ["Nvidia"]))
 
-        def run(symbol, description):
-            holdings = pd.DataFrame(
-                {
-                    "Institution": ["Robinhood"],
-                    "Account Name": ["Individual"],
-                    "Symbol": [symbol],
-                    "Description": [description],
-                    "Shares": [1],
-                    "Market Value": [100],
-                }
-            )
-            return pf.diversification(
-                pf.parse_net_worth(
-                    values
-                    + [
-                        [f"Subtotal – {k}", "", "", "", 0, 0, 0]
-                        for k in (
-                            "Checking",
-                            "Retirement",
-                            "Real Estate",
-                            "Liabilities",
-                        )
-                    ],
-                    MONTHS,
-                ),
-                pf.net_worth_accounts(values, MONTHS),
-                holdings,
-            )
+        assert fund["top_holdings"] == [] and fund["broad_share"] == 1
+        assert stock["top_holdings"] == [("NVDA", 1.0)] and stock["broad_share"] == 0
 
-        fund, stock = run("VTI", "Total Market"), run("NVDA", "Nvidia")
-        assert fund["top"] == 100 and stock["top"] == 0
-        assert fund["spread"] > stock["spread"] == 0
-
-    def test_without_holdings_spread_and_top_drop_out(self, inputs):
-        net_worth, accounts = inputs
-        d = pf.diversification(net_worth, accounts, pd.DataFrame())
-
-        assert d["spread"] is None and d["top"] is None
-        assert d["positions"] == 0
-        w = pf.DIVERSIFICATION_WEIGHTS
-        assert d["score"] == pytest.approx(d["mix"])
-
-    def test_everything_in_one_account_and_stock_scores_zero(self):
-        values = [
-            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
-            ["", "Brokerage", "Stocks", "Robinhood", 100, 100, 100],
-            ["Subtotal – Investments", "", "", "", 100, 100, 100],
-            ["Subtotal – Checking & Savings", "", "", "", 0, 0, 0],
-            ["Subtotal – Retirement", "", "", "", 0, 0, 0],
-            ["Subtotal – Real Estate", "", "", "", 0, 0, 0],
-            ["Subtotal – Liabilities", "", "", "", 0, 0, 0],
-            ["NET WORTH", "", "", "", 100, 100, 100],
-        ]
-        holdings = pd.DataFrame(
-            {
-                "Institution": ["Robinhood"],
-                "Account Name": ["Individual"],
-                "Symbol": ["NVDA"],
-                "Description": ["Nvidia"],
-                "Shares": [1],
-                "Market Value": [100],
-            }
-        )
-        d = pf.diversification(
-            pf.parse_net_worth(values, MONTHS),
-            pf.net_worth_accounts(values, MONTHS),
-            holdings,
-        )
-
-        assert d["score"] == 0
-        assert d["label"] == "Concentrated"
-
-    def test_no_assets_has_no_score(self):
-        values = [
-            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
-            ["Subtotal – Investments", "", "", "", 0, 0, 0],
-            ["Subtotal – Checking & Savings", "", "", "", 0, 0, 0],
-            ["Subtotal – Retirement", "", "", "", 0, 0, 0],
-            ["Subtotal – Real Estate", "", "", "", 0, 0, 0],
-            ["Subtotal – Liabilities", "", "", "", 0, 0, 0],
-            ["NET WORTH", "", "", "", 0, 0, 0],
-        ]
-        assert (
-            pf.diversification(
-                pf.parse_net_worth(values, MONTHS),
-                pf.net_worth_accounts(values, MONTHS),
-                pd.DataFrame(),
-            )
-            is None
-        )
+    def test_nothing_with_a_value_has_no_shares(self):
+        assert pf.diversification(inv.positions(pd.DataFrame()), pd.DataFrame()) is None
+        assert pf.diversification(*_positions(["A"], [0])) is None
 
 
 class TestSectorMix:
@@ -1286,34 +1310,12 @@ class TestSectorMix:
 
 class TestDiversificationSectors:
     def _run(self, sector_mixes):
-        values = [
-            ["", "Account", "Type", "Brokerage/Bank", *_MONTH_HEADER[4:]],
-            ["", "Brokerage", "Stocks", "Robinhood", 400, 400, 400],
-            ["Subtotal – Investments", "", "", "", 400, 400, 400],
-            ["NET WORTH", "", "", "", 400, 400, 400],
-        ] + [
-            [f"Subtotal – {k}", "", "", "", 0, 0, 0]
-            for k in ("Checking", "Retirement", "Real Estate", "Liabilities")
-        ]
         symbols = list(sector_mixes)
-        holdings = pd.DataFrame(
-            {
-                "Institution": "Robinhood",
-                "Account Name": "Individual",
-                "Symbol": symbols,
-                "Description": [f"{s} Inc" for s in symbols],
-                "Shares": 1,
-                "Market Value": 100,
-                "Sector Mix": [sector_mixes[s] for s in symbols],
-            }
-        )
-        return pf.diversification(
-            pf.parse_net_worth(values, MONTHS),
-            pf.net_worth_accounts(values, MONTHS),
-            holdings,
-        )
+        positions, holdings = _positions(symbols, [100] * len(symbols))
+        holdings["Sector Mix"] = [sector_mixes[s] for s in symbols]
+        return pf.diversification(positions, holdings)
 
-    def test_one_sector_scores_zero_and_four_equal_ones_three_quarters(self):
+    def test_sector_shares_and_coverage(self):
         one = self._run({s: "Technology:1" for s in "ABCD"})
         four = self._run(
             {
@@ -1324,21 +1326,16 @@ class TestDiversificationSectors:
             }
         )
 
-        assert one["sectors"] == 0
-        # Four equal sectors, against SECTOR_TARGET of five: (4 - 1) / (5 - 1)
-        assert four["sectors"] == pytest.approx(75)
+        assert one["sector_shares"] == [("Technology", 1.0)]
         assert four["sector_shares"][0] == ("Technology", pytest.approx(0.25))
+        assert len(four["sector_shares"]) == 4
         assert four["sector_coverage"] == 1
 
-    def test_left_out_when_most_securities_have_no_sectors(self):
+    def test_unclassified_securities_are_left_out_of_the_shares(self):
         d = self._run({"A": "Technology:1", "B": "", "C": "", "D": ""})
 
-        assert d["sectors"] is None
         assert d["sector_coverage"] == pytest.approx(0.25)
         assert d["sector_shares"] == [("Technology", 1.0)]
-        # The score is the weighted rest, with no sector part in it
-        w = {k: v for k, v in pf.DIVERSIFICATION_WEIGHTS.items() if d[k] is not None}
-        assert "sectors" not in w
 
 
 class TestHistory:

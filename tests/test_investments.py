@@ -182,3 +182,57 @@ class TestByAccount:
         assert taxable["Total Change"] == 100.0
         assert list(table.index)[0] == "Acme Brokerage · Taxable"  # largest first
         assert table.loc["Acme Brokerage · Roth", "Total Change"] == 50.0
+
+
+def test_apply_live_quotes_replaces_price_and_value_when_plausible():
+    holdings = _holdings(
+        [
+            ("Main", "AAA", 10, 1000.0, 90.0, 100.0, 99.0),
+            ("Main", "FUND1", 10, 1000.0, 90.0, 100.0, 99.0),  # wildly different
+            ("Main", "NOQ", 10, 500.0, 40.0, 50.0, 49.0),  # no live quote
+        ]
+    )
+    quotes = pd.DataFrame(
+        {
+            "Price": [105.0, 900.0],
+            "Previous Close": [100.0, 890.0],
+            "Quote Date": ["2026-12-09", "2026-12-09"],
+        },
+        index=["AAA", "FUND1"],
+    )
+    out = inv.apply_live_quotes(holdings, quotes)
+    assert list(out["Live"]) == [True, False, False]
+    aaa = out.iloc[0]
+    assert aaa["Price"] == 105.0 and aaa["Previous Close"] == 100.0
+    assert aaa["Market Value"] == pytest.approx(1050.0)
+    assert out.iloc[1]["Price"] == 100.0  # the pipeline's stays
+    assert out.iloc[1]["Market Value"] == 1000.0
+    positions = inv.positions(out)
+    assert positions.iloc[0]["Day Change"] == pytest.approx(50.0)
+
+
+def test_apply_live_quotes_without_quotes_is_unchanged():
+    holdings = _holdings([("Main", "AAA", 10, 1000.0, 90.0, 100.0, 99.0)])
+    out = inv.apply_live_quotes(holdings, pd.DataFrame())
+    assert not out["Live"].any()
+    assert out["Price"].iloc[0] == 100.0
+
+
+def test_quotes_from_holdings_uses_the_sheets_own_prices():
+    holdings = pd.DataFrame(
+        {
+            "Symbol": ["AAA", "AAA", "BBB", "CCC", ""],
+            "Price": [10.0, 10.0, "#N/A", "", 5.0],
+            "Previous Close": [9.0, 9.0, 1.0, 1.0, 1.0],
+            "Quote Date": ["2026-12-09"] * 5,
+        }
+    )
+    quotes = inv.quotes_from_holdings(holdings)
+    assert list(quotes.index) == ["AAA"]
+    assert quotes.loc["AAA", "Price"] == 10.0
+    assert quotes.loc["AAA", "Previous Close"] == 9.0
+
+
+def test_quotes_from_holdings_without_price_columns_is_empty():
+    quotes = inv.quotes_from_holdings(pd.DataFrame({"Symbol": ["AAA"]}))
+    assert quotes.empty

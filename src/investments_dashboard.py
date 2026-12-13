@@ -92,7 +92,8 @@ def __(mo):
 @app.cell
 async def __(pd, pf, reload):
     # ── The pipeline's holdings_dump tab (re-runs on Reload) ────────────────
-    reload.value
+    if reload.value:  # Reload skips the shared cache
+        pf.clear_sheet_cache()
     try:
         holdings, load_error = await pf.aload_holdings(), None
     except Exception as e:  # shown on the page instead of a stack trace
@@ -101,7 +102,20 @@ async def __(pd, pf, reload):
 
 
 @app.cell
-def __(holdings, html, inv, load_error, mo):
+def __(holdings, inv, load_error):
+    # ── Live prices over the pipeline's (its are up to ~5 hours old) ────────
+    live_holdings, quote_note = holdings, ""
+    if not load_error and not holdings.empty:
+        try:
+            _quotes = inv.quotes_from_holdings(holdings)
+            live_holdings = inv.apply_live_quotes(holdings, _quotes)
+        except Exception as e:  # fall back to the pipeline's prices
+            quote_note = f"live prices unavailable ({e}); using the sheet's"
+    return live_holdings, quote_note
+
+
+@app.cell
+def __(html, inv, live_holdings, load_error, mo):
     # ── Every holding with its value, cost, price and changes ───────────────
     if load_error:
         mo.stop(
@@ -112,7 +126,7 @@ def __(holdings, html, inv, load_error, mo):
         HOLDINGS_SPREADSHEET_NAME is shared with the service account and that GSHEETS_AUTH_FILE points
         at its credentials.</div></div>"""),
         )
-    positions = inv.positions(holdings)
+    positions = inv.positions(live_holdings)
     mo.stop(
         positions.empty,
         mo.Html(
@@ -166,6 +180,7 @@ def __(
     money,
     pd,
     positions,
+    quote_note,
     reload,
     shown,
     sort_pick,
@@ -178,6 +193,8 @@ def __(
     _figures = inv.totals(shown)
     _dates = pd.to_datetime(positions["Quote Date"], errors="coerce").dropna()
     _prices = f"prices as of {_dates.max():%b %-d}" if len(_dates) else "no prices yet"
+    if quote_note:
+        _prices += f" · {quote_note}"
 
     def _coverage(share, what):
         return (
@@ -199,15 +216,13 @@ def __(
         kpi_tile(
             "Total change",
             _figures["total_change"],
-            f"{_pct(_figures['total_pct'])}{_coverage(_figures['cost_coverage'], 'has a cost')}",
+            _pct(_figures["total_pct"]),
         )
         if _figures["total_change"] == _figures["total_change"]
         else stat_tile("Total change", "–", "No cost reported", "amb")
     )
     _invested = (
-        kpi_tile(
-            "Invested", _figures["invested"], "cost of the holdings with one", "amb"
-        )
+        kpi_tile("Invested", _figures["invested"], "", "amb")
         if _figures["invested"] == _figures["invested"]
         else ""
     )
@@ -281,6 +296,71 @@ def __(html, inv, mo, money, shown, sort_pick, table):
     <div class="terminal">
       <div class="t-section">{len(_rows)} securities</div>
       {table(_headers, _rows)}
+    </div>""")
+    return
+
+
+@app.cell
+def __(fold, html, live_holdings, mo, pf, shown, stat_tile, table):
+    # ── How spread out the securities shown are, as shares ──────────────────
+    _d = pf.diversification(shown, live_holdings)
+    mo.stop(_d is None)
+    _top = ", ".join(f"{html.escape(s)} {w:.0%}" for s, w in _d["top_holdings"])
+    _tiles = [
+        stat_tile(
+            "Securities",
+            str(_d["positions"]),
+            "",
+            "amb",
+        ),
+        stat_tile(
+            "Largest holding",
+            f"{_d['top_holdings'][0][1]:.0%}" if _d["top_holdings"] else "–",
+            (
+                f"{html.escape(_d['top_holdings'][0][0])}, of securities"
+                if _d["top_holdings"]
+                else "no single stocks"
+            ),
+            "amb",
+        ),
+        stat_tile(
+            "In broad funds",
+            f"{_d['broad_share']:.0%}",
+            "of securities",
+            "amb",
+        ),
+        stat_tile(
+            "Largest sector",
+            f"{_d['sector_shares'][0][1]:.0%}" if _d["sector_shares"] else "–",
+            (
+                f"{html.escape(_d['sector_shares'][0][0])}, of classified securities"
+                if _d["sector_shares"]
+                else "no sector data"
+            ),
+            "amb",
+        ),
+    ]
+    _sectors = (
+        fold(
+            f"{len(_d['sector_shares'])} sectors",
+            f"{_d['sector_coverage']:.0%} of securities classified",
+            table(
+                ["Sector", "Share of classified"],
+                [
+                    [(html.escape(n), "tk"), (f"{w:.1%}", "")]
+                    for n, w in _d["sector_shares"]
+                ],
+            ),
+        )
+        if _d["sector_shares"]
+        else ""
+    )
+    mo.Html(f"""
+    <div class="terminal">
+      <div class="t-section">Diversification</div>
+      <div class="t-kpis t-kpis-3">{"".join(_tiles)}</div>
+      <div class="t-note">Biggest single holdings: {_top or "none"}. Broad-market funds (listed tickers, target-date and total-market or S&amp;P 500 index funds) aren't counted as single holdings. Sectors are Yahoo's, from holdings_dump's Sector Mix (a fund is spread by its weightings); crypto, bond funds and unknown funds have none and are left out.</div>
+      {_sectors}
     </div>""")
     return
 
