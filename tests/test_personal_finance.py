@@ -196,6 +196,22 @@ class TestParseExpenseLog:
         assert df["date"].iloc[0] == pd.Timestamp("2026-01-05")
 
 
+class TestParseExpenseLogEmpty:
+    def test_a_header_only_log_parses_to_no_rows(self):
+        # A new year's sheet has a header and no expenses yet
+        header = ["Date", "Description", "Category", "My Owed"]
+        out = pf.parse_expense_log([header], 2027, pd.Timestamp("2027-01-01"))
+        assert out.empty
+        assert "date" in out.columns
+
+    def test_a_blank_log_parses_to_no_rows(self):
+        header = ["Date", "Description", "Category", "My Owed"]
+        out = pf.parse_expense_log(
+            [header, ["", "", "", ""]], 2027, pd.Timestamp("2027-01-01")
+        )
+        assert out.empty
+
+
 class TestParseExpenseLogs:
     def test_without_a_partner_log_is_just_the_expense_log(self, expenses):
         workbook = {pf.EXPENSE_LOG_TAB: EXPENSE_LOG}
