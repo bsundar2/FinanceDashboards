@@ -90,19 +90,28 @@ def __(STYLE, mo):
 
 
 @app.cell
-def __(mo):
+def __(mo, pd, pf):
     reload = mo.ui.button(
         label="↻ Reload from Sheets", value=0, on_click=lambda n: n + 1
     )
-    return (reload,)
+    _today = pd.Timestamp.today().normalize()
+    sheet_year = mo.ui.dropdown(
+        options=[
+            str(y) for y in pf.budget_year_choices(pf.budget_spreadsheet_name(), _today)
+        ],
+        value=str(_today.year),
+    )
+    return reload, sheet_year
 
 
 @app.cell
-async def __(mo, pd, pf, reload):
-    # ── Load the Net Worth tab and holdings (re-runs on Reload) ────────────
+async def __(mo, pd, pf, reload, sheet_year):
+    # ── Load the Net Worth tab and holdings for the chosen year (re-runs on Reload)
     if reload.value:  # Reload skips the shared cache
         pf.clear_sheet_cache()
-    spreadsheet_name = pf.budget_spreadsheet_name()
+    spreadsheet_name = pf.spreadsheet_for_year(
+        pf.budget_spreadsheet_name(), int(sheet_year.value)
+    )
     today = pd.Timestamp.today().normalize()
     try:
         tabs = await pf.aload_net_worth_tabs(spreadsheet_name)
@@ -150,7 +159,7 @@ def __(html, load_error, mo, pf, spreadsheet_name, tabs, today):
 
 
 @app.cell
-def __(html, mo, money, net_worth, pf, reload, spreadsheet_name):
+def __(html, mo, money, net_worth, pf, reload, sheet_year, spreadsheet_name):
     # ── Header: each category's latest total ────────────────────────────────
     def _kpi(label, value):
         cls = "pos" if value >= 0 else "neg"
@@ -165,7 +174,7 @@ def __(html, mo, money, net_worth, pf, reload, spreadsheet_name):
           <div class="t-title">⬡ Net Worth</div>
           <div class="t-subtitle">{html.escape(pf.without_year(spreadsheet_name))} · Current balances</div>
         </div>
-        <div>{reload}</div>
+        <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;"><span class="t-control-label">Budget year</span>{sheet_year}{reload}</div>
       </div>
       <div class="t-kpis t-kpis-3">
         {"".join(_kpi(c, net_worth[c].iloc[-1]) for c in [*pf.NET_WORTH_COMPONENTS.values(), pf.NET_WORTH])}

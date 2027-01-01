@@ -97,7 +97,7 @@ def __(STYLE, mo):
 
 
 @app.cell
-def __(mo):
+def __(mo, pd, pf):
     reload = mo.ui.button(
         label="↻ Reload from Sheets", value=0, on_click=lambda n: n + 1
     )
@@ -105,15 +105,24 @@ def __(mo):
         label="Include one-offs in the charts", value=True
     )
     emergency_months = mo.ui.number(start=1, stop=24, step=1, value=6)
-    return emergency_months, include_one_offs, reload
+    _today = pd.Timestamp.today().normalize()
+    sheet_year = mo.ui.dropdown(
+        options=[
+            str(y) for y in pf.budget_year_choices(pf.budget_spreadsheet_name(), _today)
+        ],
+        value=str(_today.year),
+    )
+    return emergency_months, include_one_offs, reload, sheet_year
 
 
 @app.cell
-async def __(mo, pd, pf, reload):
-    # ── Load the budget spreadsheet (re-runs on Reload) ─────────────────────
+async def __(mo, pd, pf, reload, sheet_year):
+    # ── Load the budget spreadsheet for the chosen year (re-runs on Reload) ─
     if reload.value:  # Reload skips the shared cache
         pf.clear_sheet_cache()
-    spreadsheet_name = pf.budget_spreadsheet_name()
+    spreadsheet_name = pf.spreadsheet_for_year(
+        pf.budget_spreadsheet_name(), int(sheet_year.value)
+    )
     today = pd.Timestamp.today().normalize()
     try:
         workbook = await pf.aload_budget_workbook(spreadsheet_name)
@@ -193,9 +202,10 @@ def __(html, load_error, mo, pd, pf, spreadsheet_name, today, workbook):
 
 
 @app.cell
-def __(mo, reload):
+def __(mo, reload, sheet_year):
     mo.Html(f"""
     <div class="t-controls">
+      <div><span class="t-control-label">Budget year</span>{sheet_year}</div>
       <div>{reload}</div>
     </div>""")
     return

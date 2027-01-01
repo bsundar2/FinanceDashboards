@@ -67,19 +67,28 @@ def __(STYLE, mo):
 
 
 @app.cell
-def __(mo):
+def __(mo, pd, pf):
     reload = mo.ui.button(
         label="↻ Reload from Sheets", value=0, on_click=lambda n: n + 1
     )
-    return (reload,)
+    _today = pd.Timestamp.today().normalize()
+    sheet_year = mo.ui.dropdown(
+        options=[
+            str(y) for y in pf.budget_year_choices(pf.budget_spreadsheet_name(), _today)
+        ],
+        value=str(_today.year),
+    )
+    return reload, sheet_year
 
 
 @app.cell
-def __(pd, pf, reload):
-    # ── The budget spreadsheet (re-run on Reload) ───────────────────────────
+def __(pd, pf, reload, sheet_year):
+    # ── The chosen year's budget spreadsheet (re-run on Reload) ─────────────
     if reload.value:  # Reload skips the shared cache
         pf.clear_sheet_cache()
-    spreadsheet_name = pf.budget_spreadsheet_name()
+    spreadsheet_name = pf.spreadsheet_for_year(
+        pf.budget_spreadsheet_name(), int(sheet_year.value)
+    )
     today = pd.Timestamp.today().normalize()
     try:
         workbook = pf.load_budget_workbook(spreadsheet_name)
@@ -287,6 +296,7 @@ def __(
     plan_year,
     reload,
     savings_rate,
+    sheet_year,
     stat_tile,
     take_home,
     today,
@@ -327,7 +337,7 @@ def __(
           <div class="t-title">⬡ Budget Planner</div>
           <div class="t-subtitle">{plan_year} · set from {year}'s spending ({max(bp.complete_months(year, today), 0)} complete months) · your share</div>
         </div>
-        <div>{reload}</div>
+        <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;"><span class="t-control-label">Budget year</span>{sheet_year}{reload}</div>
       </div>
       {kpi_row(f"{plan_year} at a glance", _tiles)}
     </div>""")

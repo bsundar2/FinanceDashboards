@@ -131,6 +131,29 @@ class TestWithoutYear:
         assert pf.without_year("Household Budget") == "Household Budget"
 
 
+class TestBudgetYearChoices:
+    def test_offers_this_year_back_to_the_first_budget_year(self):
+        assert pf.budget_year_choices("Budget - 2026", TODAY) == [2026, 2025]
+        later = pd.Timestamp("2027-01-01")
+        assert pf.budget_year_choices("Budget - 2026", later) == [2027, 2026, 2025]
+
+    def test_a_name_without_a_year_offers_only_this_year(self):
+        assert pf.budget_year_choices("Household Budget", TODAY) == [2026]
+
+
+class TestSpreadsheetForYear:
+    def test_swaps_the_year_in_the_name(self):
+        assert pf.spreadsheet_for_year("Budget - 2026", 2025) == "Budget - 2025"
+        assert pf.spreadsheet_for_year("Budget 2026", 2027) == "Budget 2027"
+
+    def test_round_trips_with_budget_year(self):
+        name = pf.spreadsheet_for_year("Budget - 2026", 2025)
+        assert pf.budget_year(name, TODAY) == 2025
+
+    def test_a_name_without_a_year_is_unchanged(self):
+        assert pf.spreadsheet_for_year("Household Budget", 2025) == "Household Budget"
+
+
 class TestMonthsOf:
     def test_current_year_stops_at_this_month(self):
         assert [str(m) for m in MONTHS] == ["2026-01", "2026-02", "2026-03"]

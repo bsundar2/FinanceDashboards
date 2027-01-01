@@ -70,6 +70,28 @@ def budget_year(spreadsheet_name: str, today: pd.Timestamp) -> int:
     return int(match.group(0)) if match else today.year
 
 
+# The earliest yearly budget sheet the pages' year dropdown offers
+FIRST_BUDGET_YEAR = 2025
+
+
+def budget_year_choices(spreadsheet_name: str, today: pd.Timestamp) -> list[int]:
+    """The years the year dropdown offers, newest first: this year back to
+    FIRST_BUDGET_YEAR. A name with no year in it has one sheet for every year,
+    so it offers only this year."""
+    if not re.search(r"(19|20)\d\d", spreadsheet_name):
+        return [today.year]
+    return list(range(today.year, FIRST_BUDGET_YEAR - 1, -1))
+
+
+def spreadsheet_for_year(spreadsheet_name: str, year: int) -> str:
+    """spreadsheet_name with its year swapped for year: "Budget - 2026" ->
+    "Budget - 2025". A name with no year is returned unchanged."""
+    match = re.search(r"(19|20)\d\d", spreadsheet_name)
+    if not match:
+        return spreadsheet_name
+    return f"{spreadsheet_name[: match.start()]}{year}{spreadsheet_name[match.end():]}"
+
+
 def without_year(name: str) -> str:
     """name with any year and the separator before it dropped:
     "Budget - 2026" -> "Budget"."""
