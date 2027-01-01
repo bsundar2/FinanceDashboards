@@ -100,7 +100,7 @@ def __(STYLE, mo):
 
 
 @app.cell
-def __(mo):
+def __(mo, pd, pf):
     reload = mo.ui.button(
         label="↻ Reload from Sheets", value=0, on_click=lambda n: n + 1
     )
@@ -111,15 +111,24 @@ def __(mo):
     include_one_offs = mo.ui.checkbox(
         label="Include one-offs in the charts", value=True
     )
-    return include_one_offs, query, reload
+    _today = pd.Timestamp.today().normalize()
+    sheet_year = mo.ui.dropdown(
+        options=[
+            str(y) for y in pf.budget_year_choices(pf.budget_spreadsheet_name(), _today)
+        ],
+        value=str(_today.year),
+    )
+    return include_one_offs, query, reload, sheet_year
 
 
 @app.cell
-async def __(pd, pf, reload):
-    # ── The budget spreadsheet's Expense Log tabs (re-run on Reload) ────────
+async def __(pd, pf, reload, sheet_year):
+    # ── The chosen year's budget spreadsheet Expense Log tabs (re-run on Reload)
     if reload.value:  # Reload skips the shared cache
         pf.clear_sheet_cache()
-    spreadsheet_name = pf.budget_spreadsheet_name()
+    spreadsheet_name = pf.spreadsheet_for_year(
+        pf.budget_spreadsheet_name(), int(sheet_year.value)
+    )
     today = pd.Timestamp.today().normalize()
     try:
         workbook = await pf.aload_budget_workbook(spreadsheet_name)
@@ -224,6 +233,7 @@ def __(
     mo,
     money,
     reload,
+    sheet_year,
     sp,
     stat_tile,
     year,
@@ -239,7 +249,7 @@ def __(
           <div class="t-title">⬡ Spending</div>
           <div class="t-subtitle">{year} · your share · one-offs {'counted' if include_one_offs.value else 'left out'}</div>
         </div>
-        <div>{reload}</div>
+        <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;"><span class="t-control-label">Budget year</span>{sheet_year}{reload}</div>
       </div>
       {kpi_row("Year to date", [
           kpi_tile("Spent", _spent, f"{len(everyday):,} expenses", "amb"),
