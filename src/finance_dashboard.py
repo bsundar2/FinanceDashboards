@@ -636,7 +636,7 @@ def __(
         _blocks.append(
             f"""
         <div class="t-section">{_month.strftime("%B")} against the {_n} month{"s" if _n > 1 else ""} before it</div>
-        {fold(f"{len(_rows_m)} biggest changes", f"{money(_movers["change"].sum(), signed=True)} in total", table(["Category", _month.strftime("%b"), f"Average of previous {_n}", "Change", "%"], _rows_m))}"""
+        {fold(f"{len(_rows_m)} biggest changes", f"{money(_movers['change'].sum(), signed=True)} in total", table(["Category", _month.strftime("%b"), f"Average of previous {_n}", "Change", "%"], _rows_m))}"""
         )
     mo.stop(not _blocks)
     mo.Html(f"""
