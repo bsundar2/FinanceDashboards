@@ -35,6 +35,9 @@ FINANCE_TOKEN=<password> uvicorn --factory src.dashboard_server:create_app --por
 # The same pages as a static site that runs in the browser (see "Static site, no server")
 python scripts/build_static.py --out dist --client-id <OAuth client ID>
 
+# Browser test of the static site (tests/e2e/README.md): Node 18+ and Playwright 1.58.0, pinned in tests/e2e/package.json
+cd tests/e2e && npm install && npm run smoke   # checks the local Chromium launches; don't run `playwright install`, the pinned version uses the Chromium already installed
+
 # Budget template, or an old sheet moved onto it
 python -m src.budget_template --out "Budget Template.xlsx" --year 2027
 # ...with the categories and yearly amounts of a plan downloaded from the Budget Planner page

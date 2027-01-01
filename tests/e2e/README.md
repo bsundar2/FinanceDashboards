@@ -14,7 +14,9 @@ Not run by `pytest` (it needs Node, Playwright and a ~1 GB Pyodide mirror).
 3. A Pyodide mirror in `$PYODIDE_DIR`: the files of Pyodide 314.0.0 (what `cdn.jsdelivr.net/pyodide/v314.0.0/full/`
    serves), plus `marimo_base-*.whl` and `pyodide-lock-marimo.json` (marimo's `pyodide-lock.json`) from
    `wasm.marimo.app`. The test logs `[pyodide miss]` / `[wasm.marimo.app miss]` for any file it lacks.
-4. `npm i playwright` (Chromium installed).
+4. `cd tests/e2e && npm install` (pins Playwright 1.58.0, which matches the Chromium build already
+   installed on this machine). Check it with `npm run smoke`. Don't run `playwright install`: it would
+   download a different Chromium than the one the pinned Playwright expects.
 
 ## Run
 ```bash

@@ -1,0 +1,11 @@
+{
+  "name": "finance-dashboards-e2e",
+  "private": true,
+  "description": "Browser test of the static site (see README.md)",
+  "scripts": {
+    "smoke": "node smoke.js"
+  },
+  "dependencies": {
+    "playwright": "1.58.0"
+  }
+}
