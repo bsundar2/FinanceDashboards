@@ -131,7 +131,7 @@ async def __(pd, pf, reload, sheet_year):
     if reload.value:  # Reload skips the shared cache
         pf.clear_sheet_cache()
     spreadsheet_name = pf.spreadsheet_for_year(
-        pf.budget_spreadsheet_name(), int(sheet_year.value)
+        pf.budget_spreadsheet_name(), int(sheet_year.value["value"])
     )
     today = pd.Timestamp.today().normalize()
     try:
