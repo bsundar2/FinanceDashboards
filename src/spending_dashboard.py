@@ -116,7 +116,8 @@ def __(YearSelect, mo, pd, pf):
     sheet_year = mo.ui.anywidget(
         YearSelect(
             options=[
-                str(y) for y in pf.budget_year_choices(pf.budget_spreadsheet_name(), _today)
+                str(y)
+                for y in pf.budget_year_choices(pf.budget_spreadsheet_name(), _today)
             ],
             value=str(_today.year),
         )
