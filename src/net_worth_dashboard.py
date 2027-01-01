@@ -56,9 +56,10 @@ def __(ready):
         stacked_bars_svg,
         table,
     )
-    from src.finance_widgets import ShareBar
+    from src.finance_widgets import ShareBar, YearSelect
 
     return (
+        YearSelect,
         NET_WORTH,
         PALETTE,
         STYLE,
@@ -90,16 +91,18 @@ def __(STYLE, mo):
 
 
 @app.cell
-def __(mo, pd, pf):
+def __(YearSelect, mo, pd, pf):
     reload = mo.ui.button(
         label="↻ Reload from Sheets", value=0, on_click=lambda n: n + 1
     )
     _today = pd.Timestamp.today().normalize()
-    sheet_year = mo.ui.dropdown(
-        options=[
-            str(y) for y in pf.budget_year_choices(pf.budget_spreadsheet_name(), _today)
-        ],
-        value=str(_today.year),
+    sheet_year = mo.ui.anywidget(
+        YearSelect(
+            options=[
+                str(y) for y in pf.budget_year_choices(pf.budget_spreadsheet_name(), _today)
+            ],
+            value=str(_today.year),
+        )
     )
     return reload, sheet_year
 
