@@ -28,7 +28,7 @@ jobs:
       # 3.12: the notebooks use nested quotes inside f-strings
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.14"
           cache: pip
 
       - name: Install dependencies

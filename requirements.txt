@@ -1,6 +1,6 @@
 marimo
 anywidget  # clickable charts on the Net Worth page (src/finance_widgets.py)
-pandas==2.2.0
+pandas>=2.2  # 2.x and 3.x both run here; the browser build uses 3.x
 pygsheets
 itsdangerous  # PasswordGate's signed cookie (src/dashboard_server.py)
 starlette

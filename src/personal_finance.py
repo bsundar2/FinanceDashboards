@@ -220,6 +220,9 @@ def parse_expense_log(
         for row in values[1:]
     ]
     df = pd.DataFrame(rows, columns=[*columns, "splitwise_id", "split_type"])
+    # An empty log (a new year's sheet, header only) leaves the column as
+    # object dtype, which has no .dt accessor, so force a datetime column
+    df["date"] = pd.to_datetime(df["date"], errors="coerce")
     df = df.dropna(subset=["date"])
     df = df[(df["date"].dt.year == year) & (df["date"] <= today)].copy()
     df["key"] = [
@@ -962,8 +965,13 @@ def account_types(accounts: pd.DataFrame) -> pd.Series:
         accounts["Type"].str.strip() != "", accounts["Account"]
     )
     kind = kind.str.strip()
-    key = accounts["Category"] + "\0" + kind.str.lower()
-    return kind.groupby(key).transform("first")
+    keys = (accounts["Category"] + "\0" + kind.str.lower()).tolist()
+    # A plain pass over the rows: the first spelling seen for each key wins.
+    # (groupby().transform("first") gave different results on pandas 2.3 and 3.1.)
+    first: dict[str, str] = {}
+    for key, name in zip(keys, kind.tolist()):
+        first.setdefault(key, name)
+    return pd.Series([first[k] for k in keys], index=accounts.index)
 
 
 def category_summary(net_worth: pd.DataFrame) -> pd.DataFrame:
