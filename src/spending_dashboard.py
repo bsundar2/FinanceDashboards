@@ -164,6 +164,8 @@ def __(
     load_error,
     mo,
     pf,
+    reload,
+    sheet_year,
     sp,
     spreadsheet_name,
     today,
@@ -175,7 +177,7 @@ def __(
             True,
             mo.Html(
                 f"""
-        <div class="terminal"><div class="t-section">Could not load '{html.escape(spreadsheet_name)}'</div>
+        <div class="terminal"><div class="t-controls"><div><span class="t-control-label">Budget year</span>{sheet_year}</div><div>{reload}</div></div><div class="t-section">Could not load '{html.escape(spreadsheet_name)}'</div>
         <div class="t-note">{html.escape(load_error)}<br><br>Check that the spreadsheet is shared with the
         service account and that GSHEETS_AUTH_FILE points at its credentials.</div></div>"""
             ),
@@ -185,7 +187,7 @@ def __(
     mo.stop(
         expenses.empty,
         mo.Html(
-            '<div class="terminal"><div class="t-note">No expenses in the Expense Log yet.</div></div>'
+            f'<div class="terminal"><div class="t-controls"><div><span class="t-control-label">Budget year</span>{sheet_year}</div><div>{reload}</div></div><div class="t-note">No expenses in the Expense Log yet.</div></div>'
         ),
     )
     months_so_far = today.month if year == today.year else 12
