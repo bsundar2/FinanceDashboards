@@ -17,3 +17,6 @@ venv/
 .idea
 .vscode/
 dist/
+
+# Browser test dependencies (tests/e2e)
+node_modules/
