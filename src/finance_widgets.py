@@ -520,6 +520,7 @@ function render({ model, el }) {
   if (start !== model.get("value")) choose(start);
   el.append(select);
 }
+export default { render };
 """
 
 
