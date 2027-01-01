@@ -59,9 +59,10 @@ def __(ready):
         stat_tile,
         table,
     )
-    from src.finance_widgets import PickList, ShareBar
+    from src.finance_widgets import PickList, ShareBar, YearSelect
 
     return (
+        YearSelect,
         OVERVIEW,
         PALETTE,
         PickList,
@@ -97,7 +98,7 @@ def __(STYLE, mo):
 
 
 @app.cell
-def __(mo, pd, pf):
+def __(YearSelect, mo, pd, pf):
     reload = mo.ui.button(
         label="↻ Reload from Sheets", value=0, on_click=lambda n: n + 1
     )
@@ -106,11 +107,13 @@ def __(mo, pd, pf):
     )
     emergency_months = mo.ui.number(start=1, stop=24, step=1, value=6)
     _today = pd.Timestamp.today().normalize()
-    sheet_year = mo.ui.dropdown(
-        options=[
-            str(y) for y in pf.budget_year_choices(pf.budget_spreadsheet_name(), _today)
-        ],
-        value=str(_today.year),
+    sheet_year = mo.ui.anywidget(
+        YearSelect(
+            options=[
+                str(y) for y in pf.budget_year_choices(pf.budget_spreadsheet_name(), _today)
+            ],
+            value=str(_today.year),
+        )
     )
     return emergency_months, include_one_offs, reload, sheet_year
 

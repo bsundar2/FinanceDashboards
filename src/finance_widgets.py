@@ -482,3 +482,54 @@ class BudgetEditor(anywidget.AnyWidget):
     rows = traitlets.List(traitlets.List()).tag(sync=True)
     storage_key = traitlets.Unicode("plan").tag(sync=True)
     values = traitlets.Dict().tag(sync=True)
+
+
+# The budget year picker, shared by the pages that read a yearly budget sheet.
+# The choice is kept in the browser's localStorage under storage_key, so every
+# such page opens on the year last picked on any of them, and each page still
+# has its own picker to change it. A saved year that isn't among `options`
+# (a year that's dropped off the list) falls back to the page's default.
+_YEAR_ESM = r"""
+function render({ model, el }) {
+  const storageKey = model.get("storage_key");
+  const years = model.get("options");
+  let saved = null;
+  try {
+    saved = localStorage.getItem(storageKey);
+  } catch (e) {}
+  const select = document.createElement("select");
+  select.style.cssText =
+    "font: 0.85rem 'IBM Plex Mono', monospace; background: #0d0f14;" +
+    " color: #e6e9ef; border: 1px solid #2a2f3a; padding: 0.25rem 0.4rem;";
+  for (const y of years) {
+    const option = document.createElement("option");
+    option.value = y;
+    option.textContent = y;
+    select.append(option);
+  }
+  const choose = (year) => {
+    model.set("value", year);
+    model.save_changes();
+    try {
+      localStorage.setItem(storageKey, year);
+    } catch (e) {}
+  };
+  const start = years.includes(saved) ? saved : model.get("value");
+  select.value = start;
+  select.onchange = () => choose(select.value);
+  if (start !== model.get("value")) choose(start);
+  el.append(select);
+}
+"""
+
+
+class YearSelect(anywidget.AnyWidget):
+    """A year picker: `options` are the years as strings, `value` is the one
+    picked. The pick is kept in the browser's localStorage under storage_key,
+    so every page that uses the picker opens on the year last picked on any
+    of them. Wrap with mo.ui.anywidget()."""
+
+    _esm = _YEAR_ESM
+    options = traitlets.List(traitlets.Unicode()).tag(sync=True)
+    value = traitlets.Unicode().tag(sync=True)
+    storage_key = traitlets.Unicode("findash.budget-year").tag(sync=True)
