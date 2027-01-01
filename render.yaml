@@ -15,7 +15,7 @@ services:
       - key: GSHEETS_AUTH_FILE
         value: /etc/secrets/gsheets_authentication.json
       - key: BUDGET_SPREADSHEET_NAME
-        value: Budget - 2026
+        value: Budget - 2027
       # The spreadsheet with the SimpleFIN pipeline's holdings_dump tab
       # (optional: the Net Worth page falls back to balances without it)
       - key: HOLDINGS_SPREADSHEET_NAME
