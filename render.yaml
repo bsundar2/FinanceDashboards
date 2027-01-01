@@ -26,3 +26,9 @@ services:
       # FinanceToSheets's P&L tracker, linked from the menu bar
       - key: PNL_DASHBOARD_URL
         sync: false
+      # The Spending page's menu-bar link, and the joint accounts whose
+      # interest counts 50% (account numbers: kept out of the repo)
+      - key: SPENDING_DASHBOARD_URL
+        sync: false
+      - key: JOINT_INTEREST_ACCOUNTS
+        sync: false
